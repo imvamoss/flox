@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "operation": "report",
+  "inputs": [
+    {
+      "path": "<recording>/cpu.json",
+      "sha256": "51ac39b58248962433a49385f9112d3d011ec133ed4f81f95bb0d4027add9354"
+    }
+  ],
+  "provenance": {
+    "build_mode": "profile",
+    "os": "android",
+    "cpu": "arm64",
+    "dart_version": "3.10.7",
+    "recording": "<recording>",
+    "recorded_duration_us": 702229,
+    "timeline_reads": 0,
+    "captured": [
+      "frames",
+      "cpu",
+      "timeline"
+    ],
+    "view": "cpu-callers"
+  },
+  "metrics": {
+    "function": "expensiveChecksum",
+    "matched_function_count": 1,
+    "matched_functions": [
+      "expensiveChecksum"
+    ],
+    "sample_count": 349,
+    "inclusive_samples": 262,
+    "self_samples": 262,
+    "covered_from_us": 4485,
+    "covered_to_us": 706512
+  },
+  "rows": [
+    {
+      "function": "StatelessElement.build",
+      "kind": "Dart",
+      "uri": "package:flutter/src/widgets/framework.dart",
+      "line": 5891,
+      "samples": 262,
+      "percent": 100.0
+    }
+  ],
+  "rows_observed": 1,
+  "rows_truncated": false,
+  "complete": true,
+  "limitations": [
+    "The VM samples threads that run Dart code. Work on the raster and platform threads does not appear.",
+    "Stacks are sampled about every 1000 microseconds, and some ticks are missed. Use sample counts to rank functions, not to measure time: take durations from frame timings or timeline slices.",
+    "The VM keeps samples in a fixed-size buffer and overwrites the oldest. covered_from_us is where this recording's samples begin.",
+    "A caller is counted once per sample in which it calls the function, so percentages are of the function's inclusive samples.",
+    "The compiler inlines small functions, and an inlined function has no frame of its own. A caller listed here can therefore sit one or more levels above the code that makes the call."
+  ]
+}

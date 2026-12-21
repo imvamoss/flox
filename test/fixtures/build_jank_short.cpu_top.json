@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "operation": "report",
+  "inputs": [
+    {
+      "path": "<recording>/cpu.json",
+      "sha256": "51ac39b58248962433a49385f9112d3d011ec133ed4f81f95bb0d4027add9354"
+    }
+  ],
+  "provenance": {
+    "build_mode": "profile",
+    "os": "android",
+    "cpu": "arm64",
+    "dart_version": "3.10.7",
+    "recording": "<recording>",
+    "recorded_duration_us": 702229,
+    "timeline_reads": 0,
+    "captured": [
+      "frames",
+      "cpu",
+      "timeline"
+    ],
+    "view": "cpu-top"
+  },
+  "metrics": {
+    "sample_count": 349,
+    "samples_without_stack": 0,
+    "sample_period_us": 1000,
+    "covered_from_us": 4485,
+    "covered_to_us": 706512
+  },
+  "rows": [
+    {
+      "function": "expensiveChecksum",
+      "kind": "Dart",
+      "uri": "package:flox_example/scenarios/build_jank.dart",
+      "line": 40,
+      "self_samples": 262,
+      "self_percent": 75.1,
+      "inclusive_samples": 262,
+      "inclusive_percent": 75.1
+    },
+    {
+      "function": "timerfd_settime",
+      "kind": "Native",
+      "uri": null,
+      "line": null,
+      "self_samples": 5,
+      "self_percent": 1.4,
+      "inclusive_samples": 5,
+      "inclusive_percent": 1.4
+    },
+    {
+      "function": "AnimationLocalListenersMixin.notifyListeners",
+      "kind": "Dart",
+      "uri": "package:flutter/src/animation/listener_helpers.dart",
+      "line": 142,
+      "self_samples": 3,
+      "self_percent": 0.9,
+      "inclusive_samples": 11,
+      "inclusive_percent": 3.2
+    },
+    {
+      "function": "[Native] libc.so+0x5cee0",
+      "kind": "Native",
+      "uri": null,
+      "line": null,
+      "self_samples": 2,
+      "self_percent": 0.6,
+      "inclusive_samples": 2,
+      "inclusive_percent": 0.6
+    },
+    {
+      "function": "[Native] libflutter.so+0x9248fc",
+      "kind": "Native",
+      "uri": null,
+      "line": null,
+      "self_samples": 2,
+      "self_percent": 0.6,
+      "inclusive_samples": 2,
+      "inclusive_percent": 0.6
+    }
+  ],
+  "rows_observed": 306,
+  "rows_truncated": true,
+  "complete": true,
+  "limitations": [
+    "The VM samples threads that run Dart code. Work on the raster and platform threads does not appear.",
+    "Stacks are sampled about every 1000 microseconds, and some ticks are missed. Use sample counts to rank functions, not to measure time: take durations from frame timings or timeline slices.",
+    "The VM keeps samples in a fixed-size buffer and overwrites the oldest. covered_from_us is where this recording's samples begin.",
+    "Inclusive counts include callees, so rows overlap and do not add up."
+  ]
+}

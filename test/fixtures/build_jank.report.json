@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "operation": "report",
+  "inputs": [
+    {
+      "path": "<recording>/frames.json",
+      "sha256": "0b7a45557038826b41f266c5ad5779e68679f6d9c631dea3bbc3fc916ee7619a"
+    }
+  ],
+  "provenance": {
+    "build_mode": "profile",
+    "os": "android",
+    "cpu": "arm64",
+    "dart_version": "3.10.7",
+    "recording": "<recording>",
+    "recorded_duration_us": 8004658,
+    "timeline_reads": 0,
+    "captured": [
+      "frames"
+    ],
+    "view": "frames"
+  },
+  "metrics": {
+    "frame_count": 418,
+    "refresh_rate_hz": 120.00000762939453,
+    "frame_budget_us": 8333,
+    "build_us": {
+      "p50": 1527,
+      "p90": 19142,
+      "p99": 22437,
+      "max": 27028
+    },
+    "raster_us": {
+      "p50": 1862,
+      "p90": 2980,
+      "p99": 3633,
+      "max": 6134
+    },
+    "slow_build_count": 196,
+    "slow_raster_count": 0,
+    "janky_frame_count": 196,
+    "janky_frame_percent": 46.9,
+    "display": null
+  },
+  "rows": [
+    {
+      "number": 41,
+      "offset_us": 1812203,
+      "build_us": 27028,
+      "raster_us": 3408,
+      "vsync_overhead_us": 1059,
+      "elapsed_us": 31751,
+      "over_budget": [
+        "build"
+      ]
+    },
+    {
+      "number": 398,
+      "offset_us": 7318591,
+      "build_us": 25414,
+      "raster_us": 2249,
+      "vsync_overhead_us": 871,
+      "elapsed_us": 28878,
+      "over_budget": [
+        "build"
+      ]
+    },
+    {
+      "number": 412,
+      "offset_us": 7525702,
+      "build_us": 23037,
+      "raster_us": 3633,
+      "vsync_overhead_us": 518,
+      "elapsed_us": 27762,
+      "over_budget": [
+        "build"
+      ]
+    }
+  ],
+  "rows_observed": 196,
+  "rows_truncated": true,
+  "complete": true,
+  "limitations": [
+    "A frame is janky here when its build or its raster time alone exceeds the frame budget. That does not prove the frame was dropped on screen; display, when the device gave it, says what was shown.",
+    "Flutter renders a frame only when something changes, so time the app spent idle is not represented."
+  ]
+}

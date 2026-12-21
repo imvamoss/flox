@@ -1,0 +1,210 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "operation": "compare",
+  "inputs": [
+    {
+      "path": "<repo>/test/fixtures/build_jank/frames.json",
+      "sha256": "0b7a45557038826b41f266c5ad5779e68679f6d9c631dea3bbc3fc916ee7619a"
+    },
+    {
+      "path": "<repo>/test/fixtures/build_jank_short/frames.json",
+      "sha256": "e2d4e493bf72954a0dcb3a555793d06ef7d75ca8a7062f2b2a9c5a2c369a0f65"
+    }
+  ],
+  "provenance": {
+    "baseline": [
+      "<repo>/test/fixtures/build_jank"
+    ],
+    "candidate": [
+      "<repo>/test/fixtures/build_jank_short"
+    ],
+    "refresh_rate_hz": 120.00000762939453
+  },
+  "metrics": {
+    "baseline_runs": 1,
+    "candidate_runs": 1,
+    "baseline_frame_counts": [
+      418
+    ],
+    "candidate_frame_counts": [
+      47
+    ],
+    "improved": [],
+    "regressed": [],
+    "separation_by_chance_percent": null
+  },
+  "rows": [
+    {
+      "metric": "build_us.p50",
+      "unit": "us",
+      "baseline": {
+        "runs": [
+          1527
+        ],
+        "min": 1527,
+        "median": 1527,
+        "max": 1527
+      },
+      "candidate": {
+        "runs": [
+          1431
+        ],
+        "min": 1431,
+        "median": 1431,
+        "max": 1431
+      },
+      "delta": -96,
+      "delta_percent": -6.3,
+      "verdict": "unknown"
+    },
+    {
+      "metric": "build_us.p90",
+      "unit": "us",
+      "baseline": {
+        "runs": [
+          19142
+        ],
+        "min": 19142,
+        "median": 19142,
+        "max": 19142
+      },
+      "candidate": {
+        "runs": [
+          20359
+        ],
+        "min": 20359,
+        "median": 20359,
+        "max": 20359
+      },
+      "delta": 1217,
+      "delta_percent": 6.4,
+      "verdict": "unknown"
+    },
+    {
+      "metric": "build_us.p99",
+      "unit": "us",
+      "baseline": {
+        "runs": [
+          22437
+        ],
+        "min": 22437,
+        "median": 22437,
+        "max": 22437
+      },
+      "candidate": {
+        "runs": [
+          23866
+        ],
+        "min": 23866,
+        "median": 23866,
+        "max": 23866
+      },
+      "delta": 1429,
+      "delta_percent": 6.4,
+      "verdict": "unknown"
+    },
+    {
+      "metric": "raster_us.p50",
+      "unit": "us",
+      "baseline": {
+        "runs": [
+          1862
+        ],
+        "min": 1862,
+        "median": 1862,
+        "max": 1862
+      },
+      "candidate": {
+        "runs": [
+          1767
+        ],
+        "min": 1767,
+        "median": 1767,
+        "max": 1767
+      },
+      "delta": -95,
+      "delta_percent": -5.1,
+      "verdict": "unknown"
+    },
+    {
+      "metric": "raster_us.p90",
+      "unit": "us",
+      "baseline": {
+        "runs": [
+          2980
+        ],
+        "min": 2980,
+        "median": 2980,
+        "max": 2980
+      },
+      "candidate": {
+        "runs": [
+          3010
+        ],
+        "min": 3010,
+        "median": 3010,
+        "max": 3010
+      },
+      "delta": 30,
+      "delta_percent": 1.0,
+      "verdict": "unknown"
+    },
+    {
+      "metric": "raster_us.p99",
+      "unit": "us",
+      "baseline": {
+        "runs": [
+          3633
+        ],
+        "min": 3633,
+        "median": 3633,
+        "max": 3633
+      },
+      "candidate": {
+        "runs": [
+          9219
+        ],
+        "min": 9219,
+        "median": 9219,
+        "max": 9219
+      },
+      "delta": 5586,
+      "delta_percent": 153.8,
+      "verdict": "unknown"
+    },
+    {
+      "metric": "janky_frame_percent",
+      "unit": "percent",
+      "baseline": {
+        "runs": [
+          46.9
+        ],
+        "min": 46.9,
+        "median": 46.9,
+        "max": 46.9
+      },
+      "candidate": {
+        "runs": [
+          44.7
+        ],
+        "min": 44.7,
+        "median": 44.7,
+        "max": 44.7
+      },
+      "delta": -2.2,
+      "delta_percent": -4.7,
+      "verdict": "unknown"
+    }
+  ],
+  "rows_observed": 7,
+  "rows_truncated": false,
+  "complete": true,
+  "limitations": [
+    "flox cannot tell whether the runs exercised the same screens with the same gestures. A difference in what was done shows up as a difference in the metrics.",
+    "A metric is improved or regressed only when every candidate run is on one side of every baseline run. When the runs overlap the verdict is no_clear_change, whatever the medians say.",
+    "With one run on a side there is no measure of how much the metrics vary between runs, so every verdict is unknown. Record at least two runs a side, and four for a verdict worth trusting.",
+    "The candidate runs rendered 89% fewer frames than the baseline runs (medians 47 and 418). Their percentiles describe a different mix of frames, so a small shift in one can come from that alone.",
+    "The shortest run has 47 frames. With fewer than 100 frames, p99 is the single slowest frame."
+  ]
+}

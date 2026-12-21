@@ -1,0 +1,22 @@
+# flox example
+
+A small Flutter app whose screens have known performance problems. It is the
+target for flox's own tests and for the examples in the main README.
+
+| Route | What it does | Where the cost should land |
+| --- | --- | --- |
+| `/smooth-list` | Cheap list items | Nowhere: this is the control |
+| `/build-jank` | Runs `expensiveChecksum` in every item build | UI thread, build phase |
+| `/raster-jank` | Stacks backdrop blurs on every card | Raster thread |
+| `/retained-memory` | Keeps 10,000 more `RetainedRecord` objects on every tap, for good | The Dart heap |
+
+How bad each screen gets depends on the device. Tune `workPerItem` in
+`lib/scenarios/build_jank.dart` and `blurLayersPerCard` in
+`lib/scenarios/raster_jank.dart`.
+
+Measure in profile mode on a physical device. Debug builds and simulators do
+not give representative numbers.
+
+```console
+flutter run --profile
+```

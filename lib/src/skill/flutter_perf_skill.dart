@@ -1,0 +1,322 @@
+// Generated from skills/flutter-perf/SKILL.md by tool/embed_skill.dart.
+// Edit the skill, then run `dart run tool/embed_skill.dart`.
+
+/// The flutter-perf agent skill, as `flox setup` installs it.
+const flutterPerfSkill = r'''
+---
+name: flutter-perf
+description: >
+  Measure and diagnose Flutter performance with the flox CLI: janky
+  frames, slow builds, raster cost, CPU hotspots, startup time, memory growth
+  and leaks, and whether a change made things faster. Use when asked why a
+  Flutter screen stutters or is slow, why an app's memory grows, to profile
+  a Flutter app, or to check that a performance fix worked.
+---
+
+# Flutter performance with flox
+
+flox measures a running Flutter app and prints evidence as JSON. Use it
+to replace guesses about performance with measurements: find which frames
+are slow, which code makes them slow, and whether a change helped.
+
+## Before you start
+
+- The app must be a **profile build on a physical device**. Debug builds are
+  several times slower and flox refuses them. Do not work around that.
+- Run every command from the Flutter app's directory.
+- Run `flox doctor` and fix whatever it reports as `fail`. Before the
+  app is launched its `app` check is `skipped`; that is expected. Its `adb`
+  check says whether an Android device's own statistics will be added
+  (`display`, thermal status, thread times, process memory). Everything
+  else works without them.
+
+## Reading the output
+
+Every command prints one JSON object on standard output.
+
+- `ok: false` means failure. Read `error.code` and do what
+  `error.remediation` says.
+- `metrics` describe the whole recording, whatever `--top` is.
+- `rows` are the worst items. `rows_truncated: true` means there were more
+  (`rows_observed`) than `--top` allowed; raise `--top` if you need them.
+- `complete: false` means data was lost or never captured, so the answer
+  covers only part of what you asked. `limitations` say which part.
+- Read `limitations` every time. They say what the numbers cannot show.
+- Times are microseconds (`_us`). Offsets count from the start of the
+  recording.
+
+## The loop
+
+### 1. Start the app
+
+```console
+flox launch -- -d <device id> --flavor dev
+```
+
+Everything after `--` goes to `flutter run`. `launch` builds in profile mode
+and stays in the foreground, so run it in the background or in another
+terminal. The app is ready when `.dart_tool/flox/vm_service_uri`
+exists; `flox doctor` then reports that a profile build is running.
+
+A first build takes minutes. If the file still has not appeared after that,
+read the output of `launch` and look at the device: an install prompt or a
+permission dialog on its screen blocks the launch without any error.
+
+Interrupting `launch` stops the app and removes the file. If the user
+already has `flutter run --profile` going, pass the URI it printed to later
+commands with `--uri` instead.
+
+### 2. Record the slow interaction
+
+Bring the app to the screen in question, then record while the interaction
+happens. When you can drive the device, hand the interaction to `record` as
+a command:
+
+```sh
+cat > scroll.sh <<'EOF'
+#!/bin/sh
+set -e
+for i in 1 2 3 4; do adb shell input swipe 540 1800 540 600 150; sleep 0.35; done
+for i in 1 2 3 4; do adb shell input swipe 540 600 540 1800 150; sleep 0.35; done
+sleep 0.5
+EOF
+flox record --run "sh scroll.sh" --out rec1
+```
+
+The command starts when the recording window opens, and the recording ends
+when the command exits, so nothing has to be timed by hand. Write it so that
+it ends where it began (scroll down, then back up) and waits for the last
+animation to settle. `--duration` is then the longest the command may take
+(15 seconds unless you pass more); a command cut off there is reported in
+`limitations`. A command that exits with an error saves nothing: read
+`error.details.output_tail`, fix the command and record again. Take the
+coordinates from a screenshot (`adb exec-out screencap -p > screen.png`)
+rather than guessing them.
+
+If you cannot drive the device yourself, ask the user to do the interaction:
+run `flox record --duration 10s` and tell them to begin when it prints
+`Recording for` on standard error.
+
+Record 5 to 10 seconds. The app keeps CPU samples and timeline events in
+small buffers and overwrites the oldest, so a long recording holds only its
+last part. The timeline holds about 400 frames: under four seconds when the
+app renders at 120 frames a second. Frame timings are never lost this way.
+
+`record --timeline-chunks` reads the timeline every second, so the slices
+view covers the whole of a longer recording. Each read holds the app up for
+about a frame. Use it for a recording you will read with `slices`, not for
+the recordings of a `compare`; if you must, use it on both sides.
+
+A recording directory holds `frames.json`, `cpu.json` and `timeline.json`.
+The views below are the supported way to read them, but you may read the
+files for an analysis the views do not offer, such as a histogram.
+
+### 3. Read the frame report
+
+`record` prints the frame report, and `flox report <directory>` prints
+it again. Look at:
+
+- `frame_count`: if it is near zero, the interaction was not recorded.
+  Record again before drawing any conclusion.
+- `frame_budget_us`: the time one frame may take on this display.
+- `build_us` and `raster_us` percentiles, and `slow_build_count` against
+  `slow_raster_count`. These tell you which half of the pipeline is slow.
+- `janky_frame_percent`: whether every frame is slow or only some.
+- `display`, on Android: what the device's compositor showed. `late_frames`
+  reached the screen two or more refreshes after the frame before them, and
+  `missed_refreshes` is how many refreshes went by without a new frame.
+  This is the stutter the user sees. It can be higher than
+  `janky_frame_count`, because a frame whose build and raster each fit the
+  budget can still miss a refresh when the two together do not. When
+  `display` is null, a limitation says why.
+- A limitation naming a thermal status above 0 means the device was
+  slowing itself down. Let it cool and record again before blaming code.
+
+Each row is one janky frame: `offset_us` is when it began, `build_us` and
+`raster_us` are its two halves, `elapsed_us` is its whole span, and
+`over_budget` names the half that was too slow. `number` is Flutter's own
+frame counter, which started with the app, not with the recording.
+
+| What you see | What it means | Next |
+| --- | --- | --- |
+| Build over budget | Dart code on the UI thread is slow: build, layout, or work done during them | Step 4a |
+| Raster over budget | The scene is expensive to draw | Step 4b |
+| Neither, but `display.late_frames` is high | Frames fit each half of the budget and still miss refreshes | Treat build and raster p90 together as the cost; step 4a for the larger half |
+| Neither, and few late frames | These frames are not the problem | Ask what the user sees; consider startup (below) |
+
+```console
+flox report --view device <directory>
+```
+
+On Android this lists the app's threads by CPU time over the recording,
+with the thermal status and battery temperature at both ends. Use it when
+frames are slow and the CPU views do not explain it: a thread with a large
+`wait_us` was ready to run and had no CPU, so the device was busy with
+something else; a busy thread that is neither the main thread nor
+`1.raster` is native work that the Dart samples cannot see.
+
+### 4a. Slow build: find the function
+
+```console
+flox report --view cpu-packages <directory>
+flox report --view cpu-top --package <app package> <directory>
+flox report --view cpu-top --sort inclusive <directory>
+flox report --view cpu-callers --function <name> <directory>
+flox report --view slices <directory>
+```
+
+- `cpu-packages` totals CPU time by package, Dart SDK library and native
+  library. Start here on a real app: a recording samples a thousand
+  functions, and `cpu-top` lists at most 200. The row with the largest
+  self time is where the work is; pass its name to `cpu-top --package`.
+- `cpu-top` ranks functions by sampled CPU time and gives each one's file
+  and line. `--package` takes the `name:` in the app's `pubspec.yaml` and
+  keeps the app's own code; drop it to see framework and engine time too.
+- `--sort inclusive` ranks by time spent in a function and everything it
+  calls. Use it to see which phase holds the time (layout, build, paint),
+  and to find the app function above a hot framework or engine function.
+- `cpu-callers` lists the direct callers of a function. The compiler
+  inlines small functions, so a caller can be missing: the row you get may
+  be a level or two above the real call site.
+- `slices` splits UI-thread time into build, layout and paint, and shows
+  garbage collection pauses.
+- To look inside one slow frame, add
+  `--window <offset_us>,<offset_us + elapsed_us>` from a frame row. One
+  frame holds only a few dozen samples, so trust its top function and not
+  much more.
+
+Rows like `[Native] .../libflutter.so+0x4c428c` are engine code without
+symbols. Ignore them when looking for app code.
+
+Use sample counts to rank functions, never to measure time: the sampler
+misses ticks, so samples times the period comes out short. Take durations
+from frame timings and slices.
+
+Then read the code at the file and line. The measurement says where the
+time goes; why it goes there is your reading of the code, and you should
+say which is which.
+
+### 4b. Slow raster: look at the timeline
+
+```console
+flox report --view slices <directory>
+```
+
+CPU samples cover Dart code only, so they show nothing for the raster
+thread. Rows on the `raster` thread show how much time drawing takes. They
+do not name the widget responsible. Typical causes to look for in the
+screen's code are blurs and other image filters, `saveLayer` (from
+`Opacity`, `ShaderMask`, clips with anti-aliasing), large or unscaled
+images, and many overlapping translucent layers. Treat these as hypotheses
+and test each with a change and a comparison.
+
+### When CPU or timeline data is incomplete
+
+The CPU and slices views report `covered_from_us`, the offset of their
+first sample or event. It is normally small. When the buffer overflowed,
+`complete` is false and a limitation says the recording "lost its
+earliest" samples or events: the view then describes only the recording
+from `covered_from_us` on. Record a shorter span, or keep the full
+recording for frames and CPU and use `--window` inside the covered part for
+slices. When you need slices for a span longer than the timeline holds,
+record it again with `--timeline-chunks`.
+
+### 5. Change the code and rebuild
+
+Profile builds have no hot reload. Stop `launch` and start it again after
+each change.
+
+### 6. Check that the change helped
+
+One recording before and one after proves little, because runs differ even
+when nothing changes. Record the same command at least four times on each
+side:
+
+```console
+flox record --run "sh scroll.sh" --repeat 4 --out before
+# change the code, rebuild, launch, return to the same screen
+flox record --run "sh scroll.sh" --repeat 4 --out after
+flox compare --baseline before --candidate after
+```
+
+`--repeat` writes `run_1` to `run_4` under `--out` and reports the spread of
+each metric between them, which is the noise a change has to exceed. Any one
+run can be read with `report`, for example `report --view cpu-top
+before/run_2`. Record the two sides close together: a phone that has warmed
+up throttles its CPU and can be half as fast. `--baseline` and `--candidate`
+also take single recordings, repeated once for each.
+
+| Verdict | Meaning |
+| --- | --- |
+| `improved` | Every candidate run is better than every baseline run |
+| `regressed` | Every candidate run is worse than every baseline run |
+| `no_clear_change` | The runs overlap; the change is within the noise |
+| `unknown` | A side has only one run |
+
+Report a change as an improvement only for metrics whose verdict is
+`improved`, and quote the numbers. Mention any that `regressed`.
+
+## Memory
+
+For memory that keeps growing, or to see what a screen holds on to:
+
+```console
+flox memory --out before.json
+# do the suspect action, then undo it: open the screen and leave it
+flox memory --baseline before.json --package <app package>
+```
+
+`memory` collects garbage first, so what it lists is still referenced. With
+`--baseline`, rows are ranked by `bytes_delta`, the growth since that
+snapshot, and `metrics.heap_used_delta_bytes` is the growth of the whole
+heap. Read it like this:
+
+- A class of the app whose `instances_delta` matches how often the action
+  was done (one per visit, or one per item loaded) and that should have been
+  released is being retained. Find what holds it: a static or long-lived
+  collection, a listener or stream subscription never cancelled, a
+  controller never disposed, a closure captured by something that outlives
+  the screen.
+- Growth once is not a leak: caches fill and code loads lazily. Repeat the
+  action and compare against the newer snapshot (`--baseline` and `--out`
+  may name the same file). Memory that grows by the same amount every time
+  is retained.
+- Drop `--package` to see everything: growth in `_List`, `_Map` or string
+  classes belongs to whatever app object holds them, since a class's bytes
+  count its own objects only.
+- Rows of package `vm` are compiled code and metadata, not app objects.
+- Rows count the Dart heap only. On Android, `metrics.process` is the
+  whole process by category and `metrics.process_delta` its growth since
+  the baseline. The Dart heap is inside `private_other_bytes`. Growth in
+  `native_heap_bytes` or `graphics_bytes` with a flat Dart heap points at
+  images, textures, a plugin or the engine: look for image caches,
+  undisposed `ui.Image`s, video or map views and platform channels, and
+  say that this is inferred, since nothing here names the allocating code.
+  These numbers move by a megabyte or two on an idle app, so trust only
+  growth well beyond that and that repeats.
+- When `process` is null (iOS, or no `adb`), a heap that stays flat does
+  not clear the app of growing native memory.
+
+`--snapshot <file>` reports on a saved snapshot again without an app, for
+another `--top`, `--sort` or `--package`.
+
+## Startup time
+
+```console
+flox startup --runs 5 -- <flutter run arguments>
+```
+
+This launches the app five times and reports time to the first frame for
+each. Times start when the Flutter engine starts, so native startup before
+that is not included. The app is left running after the last launch.
+
+## Rules of evidence
+
+- Quote numbers from the output. Do not round a result into a claim it does
+  not support.
+- Separate what was measured from what you infer from reading code.
+- If a measurement is incomplete or empty, say so and measure again. Do not
+  fill the gap with a guess.
+- Never present a result from a debug build, an emulator or a simulator as
+  representative.
+''';

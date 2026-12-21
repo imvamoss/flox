@@ -1,0 +1,49 @@
+# Changelog
+
+## Unreleased
+
+- `doctor` checks the Flutter tool, the connected devices and the running app.
+- `launch` runs the app in profile mode and publishes its VM Service URI.
+- `record` saves the frame timings of a running profile build and reports
+  build and raster percentiles, frames over budget and the worst frames. It
+  refuses debug builds.
+- `record` also saves the CPU samples and timeline events of the window.
+- `report` reads a saved recording. Views: `frames`, `cpu-packages`,
+  `cpu-top`, `cpu-callers` and `slices`; `--window` limits the CPU and slice
+  views to a time span.
+  These views say where their data begins and report themselves incomplete
+  when the VM overwrote the start of the recording.
+- `record --timeline-chunks` reads the timeline every second while
+  recording, so the slices view covers recordings longer than the app's
+  timeline buffer. Recordings and reports carry `timeline_reads`.
+- The slices view reports `frames_without_events` and flags a gap in the
+  middle of a recording, not only a lost start.
+- `record --run <command>` drives the app with a shell command for the
+  length of the recording, and `--repeat` records it several times over and
+  reports the spread between runs. `compare` takes such a directory of runs
+  as one side.
+- `memory` lists the classes that hold the Dart heap of the running app, and
+  with `--baseline` what grew since an earlier snapshot.
+- On Android, `record` also reads what the device reports through `adb`:
+  the frames the compositor showed late (`display` in the frame report),
+  thermal status and battery temperature, and the CPU and wait time of each
+  thread. `report --view device` shows them; `--no-device-stats` skips
+  them. `compare` warns when its sides were recorded at different thermal
+  statuses.
+- On Android, `memory` adds the memory of the whole process by category
+  (`process`), and with `--baseline` what each grew by (`process_delta`).
+- `doctor` says whether `adb` can reach a device.
+- `mcp` serves the commands as tools over the Model Context Protocol, with
+  `launch`, `stop_app` and `guide` tools of its own.
+- Commands that take options only reject anything else instead of ignoring
+  it.
+- `startup` launches the app several times and reports time to first frame.
+- `compare` sets the frame metrics of candidate recordings against baseline
+  recordings and says which differences exceed the variation between runs.
+- `record` announces on standard error when its window opens and closes.
+- `setup` installs the `flutter-perf` agent skill.
+- Every command prints one JSON envelope: evidence on success, a typed failure
+  otherwise. `rows_truncated` says when `--top` cut the rows; `complete` is
+  false only when data was lost.
+- Example Flutter app with a smooth control screen, two janky ones and one
+  that retains memory.

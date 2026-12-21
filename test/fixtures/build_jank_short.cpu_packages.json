@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "operation": "report",
+  "inputs": [
+    {
+      "path": "<recording>/cpu.json",
+      "sha256": "51ac39b58248962433a49385f9112d3d011ec133ed4f81f95bb0d4027add9354"
+    }
+  ],
+  "provenance": {
+    "build_mode": "profile",
+    "os": "android",
+    "cpu": "arm64",
+    "dart_version": "3.10.7",
+    "recording": "<recording>",
+    "recorded_duration_us": 702229,
+    "timeline_reads": 0,
+    "captured": [
+      "frames",
+      "cpu",
+      "timeline"
+    ],
+    "view": "cpu-packages"
+  },
+  "metrics": {
+    "sample_count": 349,
+    "samples_without_stack": 0,
+    "sample_period_us": 1000,
+    "covered_from_us": 4485,
+    "covered_to_us": 706512
+  },
+  "rows": [
+    {
+      "package": "flox_example",
+      "functions": 1,
+      "self_samples": 262,
+      "self_percent": 75.1,
+      "inclusive_samples": 262,
+      "inclusive_percent": 75.1
+    },
+    {
+      "package": "libflutter.so",
+      "functions": 36,
+      "self_samples": 36,
+      "self_percent": 10.3,
+      "inclusive_samples": 36,
+      "inclusive_percent": 10.3
+    },
+    {
+      "package": "flutter",
+      "functions": 168,
+      "self_samples": 25,
+      "self_percent": 7.2,
+      "inclusive_samples": 333,
+      "inclusive_percent": 95.4
+    },
+    {
+      "package": "native",
+      "functions": 16,
+      "self_samples": 9,
+      "self_percent": 2.6,
+      "inclusive_samples": 13,
+      "inclusive_percent": 3.7
+    },
+    {
+      "package": "libc.so",
+      "functions": 3,
+      "self_samples": 4,
+      "self_percent": 1.1,
+      "inclusive_samples": 4,
+      "inclusive_percent": 1.1
+    },
+    {
+      "package": "dart:collection-patch",
+      "functions": 4,
+      "self_samples": 3,
+      "self_percent": 0.9,
+      "inclusive_samples": 3,
+      "inclusive_percent": 0.9
+    }
+  ],
+  "rows_observed": 16,
+  "rows_truncated": true,
+  "complete": true,
+  "limitations": [
+    "The VM samples threads that run Dart code. Work on the raster and platform threads does not appear.",
+    "Stacks are sampled about every 1000 microseconds, and some ticks are missed. Use sample counts to rank functions, not to measure time: take durations from frame timings or timeline slices.",
+    "The VM keeps samples in a fixed-size buffer and overwrites the oldest. covered_from_us is where this recording's samples begin.",
+    "A sample counts as inclusive for every package on its stack, so inclusive rows overlap and do not add up. Self samples do add up."
+  ]
+}

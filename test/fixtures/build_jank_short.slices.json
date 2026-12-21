@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "operation": "report",
+  "inputs": [
+    {
+      "path": "<recording>/timeline.json",
+      "sha256": "1d2535f265ca673f176c57032a0ef02181a08d99305587d5ca4d2dd418240114"
+    }
+  ],
+  "provenance": {
+    "build_mode": "profile",
+    "os": "android",
+    "cpu": "arm64",
+    "dart_version": "3.10.7",
+    "recording": "<recording>",
+    "recorded_duration_us": 702229,
+    "timeline_reads": 0,
+    "captured": [
+      "frames",
+      "cpu",
+      "timeline"
+    ],
+    "view": "slices"
+  },
+  "metrics": {
+    "slice_count": 1592,
+    "covered_from_us": 138,
+    "covered_to_us": 695605,
+    "frames_without_events": 0
+  },
+  "rows": [
+    {
+      "thread": "1.ui",
+      "name": "VsyncProcessCallback",
+      "count": 47,
+      "total_us": 397214,
+      "max_us": 23962
+    },
+    {
+      "thread": "1.ui",
+      "name": "Animator::BeginFrame",
+      "count": 47,
+      "total_us": 395256,
+      "max_us": 23949
+    },
+    {
+      "thread": "1.ui",
+      "name": "LAYOUT (root)",
+      "count": 47,
+      "total_us": 346598,
+      "max_us": 23219
+    },
+    {
+      "thread": "1.ui",
+      "name": "LAYOUT",
+      "count": 47,
+      "total_us": 346330,
+      "max_us": 23215
+    },
+    {
+      "thread": "1.ui",
+      "name": "BUILD",
+      "count": 42,
+      "total_us": 329633,
+      "max_us": 22476
+    },
+    {
+      "thread": "1.raster",
+      "name": "GPURasterizer::Draw",
+      "count": 47,
+      "total_us": 101540,
+      "max_us": 9261
+    },
+    {
+      "thread": "1.raster",
+      "name": "Rasterizer::DoDraw",
+      "count": 47,
+      "total_us": 100539,
+      "max_us": 9245
+    },
+    {
+      "thread": "1.raster",
+      "name": "Rasterizer::DrawToSurfaces",
+      "count": 47,
+      "total_us": 99260,
+      "max_us": 9230
+    }
+  ],
+  "rows_observed": 93,
+  "rows_truncated": true,
+  "complete": true,
+  "limitations": [
+    "Slices nest, so a row includes the time of the slices inside it and rows do not add up.",
+    "The VM keeps timeline events in a fixed-size buffer and overwrites the oldest. covered_from_us is where this recording's events begin."
+  ]
+}

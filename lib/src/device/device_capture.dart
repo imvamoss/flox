@@ -1,0 +1,192 @@
+/// How hot the device was, as it reports itself.
+final class ThermalState {
+  const ThermalState({required this.status, this.batteryCelsius});
+
+  factory ThermalState.fromJson(Map<String, Object?> json) => ThermalState(
+    status: json['status'] as int,
+    batteryCelsius: (json['battery_c'] as num?)?.toDouble(),
+  );
+
+  /// Android's thermal status: 0 is none, 1 light throttling, 2 moderate,
+  /// 3 severe, and upwards.
+  final int status;
+
+  final double? batteryCelsius;
+
+  Map<String, Object?> toJson() => {
+    'status': status,
+    'battery_c': batteryCelsius,
+  };
+}
+
+/// How many frames were shown some time after the one before.
+typedef PresentInterval = ({int fromMs, int? toMs, int count});
+
+/// What the device's compositor saw of the app's surface.
+final class DisplayStats {
+  const DisplayStats({
+    required this.layer,
+    required this.presentedFrames,
+    required this.droppedFrames,
+    required this.refreshRateSwitches,
+    required this.presentIntervals,
+  });
+
+  factory DisplayStats.fromJson(Map<String, Object?> json) => DisplayStats(
+    layer: json['layer'] as String,
+    presentedFrames: json['presented_frames'] as int,
+    droppedFrames: json['dropped_frames'] as int,
+    refreshRateSwitches: json['refresh_rate_switches'] as int,
+    presentIntervals: [
+      for (final interval in json['present_intervals'] as List<Object?>)
+        (
+          fromMs: (interval as List<Object?>)[0] as int,
+          toMs: interval[1] as int?,
+          count: interval[2] as int,
+        ),
+    ],
+  );
+
+  /// The compositor's name for the surface the app draws into.
+  final String layer;
+
+  /// Frames of the app that reached the screen.
+  final int presentedFrames;
+
+  /// Frames the app produced that the compositor never showed, because a
+  /// newer one replaced them first.
+  final int droppedFrames;
+
+  /// How often the display changed its refresh rate meanwhile.
+  final int refreshRateSwitches;
+
+  /// The time from one presented frame to the next, as a histogram. The
+  /// last bucket has no upper bound.
+  final List<PresentInterval> presentIntervals;
+
+  Map<String, Object?> toJson() => {
+    'layer': layer,
+    'presented_frames': presentedFrames,
+    'dropped_frames': droppedFrames,
+    'refresh_rate_switches': refreshRateSwitches,
+    'present_intervals': [
+      for (final interval in presentIntervals)
+        [interval.fromMs, interval.toMs, interval.count],
+    ],
+  };
+}
+
+/// What one thread of the app did between two readings.
+final class ThreadUsage {
+  const ThreadUsage({
+    required this.tid,
+    required this.name,
+    required this.cpuUs,
+    required this.waitUs,
+  });
+
+  factory ThreadUsage.fromJson(Map<String, Object?> json) => ThreadUsage(
+    tid: json['tid'] as int,
+    name: json['name'] as String,
+    cpuUs: json['cpu_us'] as int,
+    waitUs: json['wait_us'] as int,
+  );
+
+  final int tid;
+
+  /// The kernel's name for the thread, at most 15 characters.
+  final String name;
+
+  /// Time spent running on a CPU.
+  final int cpuUs;
+
+  /// Time spent ready to run, waiting for a CPU.
+  final int waitUs;
+
+  Map<String, Object?> toJson() => {
+    'tid': tid,
+    'name': name,
+    'cpu_us': cpuUs,
+    'wait_us': waitUs,
+  };
+}
+
+/// A thread's running totals since it started, in microseconds.
+typedef ThreadTimes = ({String name, int cpuUs, int waitUs});
+
+/// What the device said about a recording, beside what the app's VM said.
+final class DeviceCapture {
+  const DeviceCapture({
+    this.thermalStart,
+    this.thermalEnd,
+    this.display,
+    this.threads,
+    this.threadsIntervalUs,
+  });
+
+  factory DeviceCapture.fromJson(Map<String, Object?> json) {
+    ThermalState? thermal(String key) => switch (json[key]) {
+      final Map<String, Object?> state => ThermalState.fromJson(state),
+      _ => null,
+    };
+    final display = json['display'] as Map<String, Object?>?;
+    final threads = json['threads'] as List<Object?>?;
+    return DeviceCapture(
+      thermalStart: thermal('thermal_start'),
+      thermalEnd: thermal('thermal_end'),
+      display: display == null ? null : DisplayStats.fromJson(display),
+      threads:
+          threads == null
+              ? null
+              : [
+                for (final thread in threads)
+                  ThreadUsage.fromJson(thread as Map<String, Object?>),
+              ],
+      threadsIntervalUs: json['threads_interval_us'] as int?,
+    );
+  }
+
+  final ThermalState? thermalStart;
+  final ThermalState? thermalEnd;
+  final DisplayStats? display;
+
+  /// The threads that ran, and for how long, over [threadsIntervalUs].
+  final List<ThreadUsage>? threads;
+
+  /// The time between the two readings behind [threads]. It contains the
+  /// recording and a little on either side.
+  final int? threadsIntervalUs;
+
+  /// The higher of the thermal statuses at the two ends; null when neither
+  /// was read.
+  int? get thermalStatus {
+    final statuses = [
+      if (thermalStart != null) thermalStart!.status,
+      if (thermalEnd != null) thermalEnd!.status,
+    ];
+    return statuses.isEmpty ? null : statuses.reduce((a, b) => a > b ? a : b);
+  }
+
+  Map<String, Object?> toJson() => {
+    'thermal_start': thermalStart?.toJson(),
+    'thermal_end': thermalEnd?.toJson(),
+    'display': display?.toJson(),
+    'threads': threads == null ? null : [for (final t in threads!) t.toJson()],
+    'threads_interval_us': threadsIntervalUs,
+  };
+
+  /// The usage of each thread between two readings of its running totals.
+  static List<ThreadUsage> threadsBetween(
+    Map<int, ThreadTimes> start,
+    Map<int, ThreadTimes> end,
+  ) => [
+    for (final MapEntry(key: tid, value: after) in end.entries)
+      ThreadUsage(
+        tid: tid,
+        name: after.name,
+        // A thread that started in between has no earlier reading.
+        cpuUs: after.cpuUs - (start[tid]?.cpuUs ?? 0),
+        waitUs: after.waitUs - (start[tid]?.waitUs ?? 0),
+      ),
+  ];
+}

@@ -1,0 +1,11 @@
+IsStatusOverride: false
+ThermalEventListeners:
+	callbacks: 9
+	killed: false
+	broadcasts count: -1
+ThermalStatusListeners:
+	callbacks: 17
+	killed: false
+	broadcasts count: -1
+Thermal Status: 0
+Cached temperatures:

@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "operation": "memory",
+  "inputs": [
+    {
+      "path": "<repo>/test/fixtures/memory/before.json",
+      "sha256": "9cd958028cfb4a97f50d4baf454d6039d349de868d629ad6e6d21114c448fd3f"
+    },
+    {
+      "path": "<repo>/test/fixtures/memory/after.json",
+      "sha256": "3678e1b77b684456654503f6d1ce60ea108bd057737c17e610a30ee99214b75b"
+    }
+  ],
+  "provenance": {
+    "build_mode": "profile",
+    "os": "android",
+    "cpu": "arm64",
+    "dart_version": "3.10.7",
+    "created_at": "2026-12-21T16:04:08.552550Z",
+    "after_gc": true,
+    "snapshot": "<repo>/test/fixtures/memory/after.json",
+    "baseline": "<repo>/test/fixtures/memory/before.json",
+    "baseline_created_at": "2026-12-21T16:03:52.209814Z"
+  },
+  "metrics": {
+    "heap_used_bytes": 7931472,
+    "heap_capacity_bytes": 9691136,
+    "external_bytes": 2240,
+    "class_count": 901,
+    "class_instances": 128459,
+    "class_bytes": 10797520,
+    "process": null,
+    "process_delta": null,
+    "heap_used_delta_bytes": 613856,
+    "external_delta_bytes": 0,
+    "class_bytes_delta": 613856,
+    "grown_class_count": 28,
+    "shrunk_class_count": 0
+  },
+  "rows": [
+    {
+      "class": "RetainedRecord",
+      "library": "package:flox_example/scenarios/retained_memory.dart",
+      "package": "flox_example",
+      "instances": 30000,
+      "bytes": 480000,
+      "instances_delta": 30000,
+      "bytes_delta": 480000
+    },
+    {
+      "class": "_List",
+      "library": "dart:core",
+      "package": "dart:core",
+      "instances": 11993,
+      "bytes": 776368,
+      "instances_delta": 7,
+      "bytes_delta": 131408
+    },
+    {
+      "class": "ThemeData",
+      "library": "package:flutter/src/material/theme_data.dart",
+      "package": "flutter",
+      "instances": 9,
+      "bytes": 3168,
+      "instances_delta": 1,
+      "bytes_delta": 352
+    },
+    {
+      "class": "_Uint32List",
+      "library": "dart:typed_data",
+      "package": "dart:typed_data",
+      "instances": 248,
+      "bytes": 20992,
+      "instances_delta": 5,
+      "bytes_delta": 320
+    },
+    {
+      "class": "TextStyle",
+      "library": "package:flutter/src/painting/text_style.dart",
+      "package": "flutter",
+      "instances": 163,
+      "bytes": 18256,
+      "instances_delta": 2,
+      "bytes_delta": 224
+    }
+  ],
+  "rows_observed": 901,
+  "rows_truncated": true,
+  "complete": true,
+  "limitations": [
+    "The rows and the heap metrics count only the Dart heap of the main isolate. Decoded images, GPU memory and other native allocations are not in them; external_bytes is the part of them that Dart objects keep alive.",
+    "A class's bytes are its objects alone, not what they refer to: the strings in a list are counted under the string class.",
+    "Classes of package vm are the VM's own structures, such as compiled code, and not objects the app made.",
+    "Growth between two snapshots is not by itself a leak. Repeat the same action and compare again: memory that grows every time is being retained."
+  ]
+}

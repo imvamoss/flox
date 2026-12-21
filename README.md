@@ -1,0 +1,430 @@
+# flox
+
+**Bounded runtime performance evidence for Flutter apps, built for coding agents.**
+
+A coding agent can read your Flutter code, but it cannot see where a running
+app spends its time. flox measures a profile build through the Dart VM
+Service and returns small, typed JSON: frame timings, CPU hotspots, startup
+time. The agent forms the hypothesis and edits the code; flox reports what
+was observed and what the observation cannot establish.
+
+> **Status: early.** Frame timings, CPU hotspots, timeline slices, startup
+> time, memory by class, scripted recordings, comparison between recordings,
+> the agent skill and the MCP server work on Android. iOS has not been
+> verified. See the roadmap below.
+
+## Usage
+
+Until the first release, install from a checkout:
+
+```console
+dart pub global activate --source path .
+```
+
+Then run these from the directory of a Flutter app, with a device connected.
+
+```console
+flox doctor                          # Flutter, devices, running app
+flox launch -- --flavor dev          # profile build; stays in the foreground
+flox record --duration 15s           # in another terminal, while you use the app
+flox record --run ./scroll.sh        # or let a script use the app
+flox report --view cpu-top <recording>
+flox startup --runs 5 -- --flavor dev
+flox compare --baseline <recording> ... --candidate <recording> ...
+flox memory --out before.json        # then: memory --baseline before.json
+```
+
+`launch` runs `flutter run --profile` and passes everything after `--` to it.
+It leaves the VM Service URI in `.dart_tool/flox/vm_service_uri`, where
+`record` and `doctor` find it. To measure an app you started yourself, pass
+`--uri` with the URI that `flutter run --profile` printed.
+
+`record` saves the frame timings, the CPU samples and the timeline events of
+the recording window, then prints the frame report and the recording's
+directory (`provenance.recording`). It refuses a debug build. Nothing extra is
+switched on in the app: a profile build already samples the CPU and records
+its timeline.
+
+With `--run <command>`, `record` drives the app itself. The command, for
+instance a script of `adb shell input` gestures, starts when the recording
+window opens, and the recording ends when it exits; `--duration` is then the
+longest it may take. A command that fails saves nothing. `--repeat <n>`
+records the command that many times over, into `run_1`, `run_2` and so on
+under `--out`, and reports the spread of every frame metric across the runs.
+The command has to leave the app where it found it, so that each run shows
+the same thing.
+
+`report` reads a saved recording, so one measurement answers several
+questions:
+
+| View | Shows | Options |
+| --- | --- | --- |
+| `frames` (default) | Frame timings and the janky frames | |
+| `cpu-packages` | Sampled CPU time totalled by package, SDK library and native library | `--sort`, `--window` |
+| `cpu-top` | Sampled functions ranked by CPU time, with file and line | `--package`, `--sort`, `--window` |
+| `cpu-callers` | Direct callers of one function | `--function`, `--window` |
+| `slices` | Timeline slices (build, layout, paint, raster) totalled by thread | `--window` |
+
+`--window <start>,<end>` limits a view to part of the recording, in
+microseconds from its start. To look inside one janky frame, pass its
+`offset_us` and `offset_us + elapsed_us` from the frame report.
+
+The VM keeps CPU samples and timeline events in fixed-size buffers and
+overwrites the oldest, so a long recording holds only its last part. Frame
+timings do not go through those buffers and are always whole.
+
+- **CPU samples.** How long the buffer lasts depends on how busy the Dart
+  code is and how deep its stacks are. On a Pixel 8, 90 seconds of scrolling
+  the example's smooth list kept every sample; 90 seconds on its build-jank
+  screen kept only the last 44. A larger app has deeper stacks and fills the
+  buffer sooner, so start from the default 15 seconds.
+- **Timeline events.** The buffer holds about 400 frames' worth: under four
+  seconds for an app rendering at 120 frames a second, longer when frames
+  are fewer. Record a short span when you need the `slices` view, or pass
+  `--timeline-chunks` to `record`: it then reads the timeline every second
+  and keeps all of it. Each read holds the app up for about a frame (on a
+  Pixel 8, a smooth 120 Hz list went from 0.2–0.8% janky frames to
+  1.0–1.3%), so it is off by default, and a recording made with it says so
+  in its frame report. Do not mix the two kinds in one `compare`.
+
+The CPU and slice views say where their data begins (`covered_from_us`).
+When frames were rendered before that point, the view sets `complete` to
+false and says so in `limitations`: it then describes only the recording
+from `covered_from_us` on. The slices view also counts the frames that left
+no events anywhere in the recording (`frames_without_events`).
+
+`startup` launches the app several times with Flutter's startup tracing and
+reports the time to the first frame for each run, with the minimum, median
+and maximum.
+
+### Did the change help?
+
+Record the same interaction several times before a change and several times
+after it, then compare the two sets:
+
+```console
+flox record --run ./scroll.sh --repeat 4 --out before
+# change the code, rebuild, launch again
+flox record --run ./scroll.sh --repeat 4 --out after
+flox compare --baseline before --candidate after
+```
+
+`--baseline` and `--candidate` each take a recording or a directory of
+runs, and can be repeated.
+
+`compare` reports the build and raster percentiles and the janky share of
+each run, the median of each side, and a verdict for each metric:
+
+| Verdict | Meaning |
+| --- | --- |
+| `improved` | Every candidate run is better than every baseline run |
+| `regressed` | Every candidate run is worse than every baseline run |
+| `no_clear_change` | The runs overlap, whatever the medians say |
+| `unknown` | A side has one run, so the variation between runs is not known |
+
+Two sets of runs of the same build can separate by chance.
+`separation_by_chance_percent` says how often: a third of the time with two
+runs a side, under 3% with four. On a Pixel 8, two sets of four runs of one
+build of the example gave `no_clear_change` for all seven metrics, and a
+build with a quarter of the work per item gave `improved` for build p90
+(20.0 ms to 11.3 ms) and the janky share (45.8% to 28.7%).
+
+Runs are only comparable when they do the same thing on a device in the
+same state. A phone that has warmed up throttles its CPU: on the Pixel 8 the
+same build of the example took 30 ms per item instead of 17 ms after a spell
+of heavy use. Record both sides close together, and drive them with the
+same `--run` command: on the Pixel 8, two sets of four scripted runs of one
+build rendered 360 to 396 frames each and compared as `no_clear_change` on
+all seven metrics. When you use the app by hand instead, `record` writes
+`Recording for <duration>` to standard error when its window opens; start
+then. `compare` refuses recordings made at different refresh rates, and
+says when the two sides were not driven by the same command.
+
+Set `FLOX_FLUTTER="fvm flutter"`, or pass `--flutter`, to use another
+Flutter command.
+
+### The frame report
+
+Scrolling the example app's `/build-jank` screen on a Pixel 8 gave the metrics
+below. The command also returns `inputs`, `provenance`, the janky frames as
+`rows`, and `limitations`.
+
+```json
+{
+  "frame_count": 418,
+  "refresh_rate_hz": 120.00000762939453,
+  "frame_budget_us": 8333,
+  "build_us": {"p50": 1527, "p90": 19142, "p99": 22437, "max": 27028},
+  "raster_us": {"p50": 1862, "p90": 2980, "p99": 3633, "max": 6134},
+  "slow_build_count": 196,
+  "slow_raster_count": 0,
+  "janky_frame_count": 196,
+  "janky_frame_percent": 46.9
+}
+```
+
+Times are microseconds, measured by the Flutter engine for each frame. A frame
+is janky when its build time or its raster time alone exceeds the frame
+budget. Percentiles are nearest-rank. `rows` lists janky frames worst first,
+up to `--top`; `rows_observed` is how many there were.
+
+### What the device saw
+
+On Android, with `adb` on `PATH`, `record` also asks the device itself, and
+the frame report gains what the compositor showed of the app's surface:
+
+```json
+{
+  "display": {
+    "presented_frames": 362,
+    "dropped_frames": 0,
+    "on_time_frames": 206,
+    "late_frames": 156,
+    "late_frame_percent": 43.1,
+    "missed_refreshes": 297,
+    "gaps_over_100ms": 0,
+    "refresh_rate_switches": 2
+  }
+}
+```
+
+A late frame reached the screen two or more refreshes after the one before
+it. That is the stutter a person sees, where `janky_frame_count` is the
+engine's own account of which frames took too long. The two can differ: on
+the example's smooth list, 28 to 43 frames of about 620 were shown late
+although only two or three exceeded the budget in build or in raster alone.
+
+`report --view device` adds the thermal status and battery temperature at
+both ends of the recording, and the CPU time of each thread of the app:
+
+```json
+{"thread": "ox.flox_example", "tid": 22484, "cpu_us": 3333982, "cpu_percent": 48.3, "wait_us": 30452}
+{"thread": "1.raster", "tid": 22530, "cpu_us": 929563, "cpu_percent": 13.5, "wait_us": 8839}
+```
+
+`wait_us` is time a thread was ready to run and had no CPU, which tells a
+busy device from slow code. A recording made while the device limited its
+own speed says so, and `compare` warns when its two sides were recorded at
+different thermal statuses. `--no-device-stats` skips all of it, and
+`--device <serial>` names the device when several are connected. Nothing
+here needs root or a debuggable app. `dumpsys gfxinfo`, the usual source of
+such numbers, counts only frames drawn by Android's own UI toolkit and
+reports a single frame for a Flutter app, so flox reads SurfaceFlinger
+instead.
+
+### Finding the cause
+
+On the same screen, `report --view cpu-top --package flox_example` names
+the function to blame:
+
+```json
+{
+  "function": "expensiveChecksum",
+  "kind": "Dart",
+  "uri": "package:flox_example/scenarios/build_jank.dart",
+  "line": 40,
+  "self_samples": 262,
+  "self_percent": 75.1,
+  "inclusive_samples": 262,
+  "inclusive_percent": 75.1
+}
+```
+
+The VM samples only threads that run Dart code, so a raster problem does not
+show up here. Use the `slices` view for the raster thread.
+
+### Memory
+
+```console
+flox memory --out before.json
+# use the app: open and close a screen, load a list
+flox memory --baseline before.json --package <app package>
+```
+
+`memory` collects garbage in the running app, then lists the classes whose
+objects hold the most of the Dart heap. With `--baseline` it ranks them by
+how much they grew since that snapshot. On the example app's
+`/retained-memory` screen, three taps of its button show up as:
+
+```json
+{
+  "class": "RetainedRecord",
+  "library": "package:flox_example/scenarios/retained_memory.dart",
+  "package": "flox_example",
+  "instances": 30000,
+  "bytes": 480000,
+  "instances_delta": 30000,
+  "bytes_delta": 480000
+}
+```
+
+`--snapshot <file>` reports on a saved snapshot without an app, `--sort`
+ranks by `bytes`, `instances` or `growth`, and `--no-gc` leaves garbage in
+the count. Growth between two snapshots is not by itself a leak; repeat the
+action and compare again.
+
+The rows cover the Dart heap of the main isolate only. On Android, with
+`adb`, the metrics also carry the memory of the whole process as the system
+counts it, and with `--baseline` what each part grew by:
+
+```json
+{
+  "process_delta": {
+    "java_heap_bytes": 221184,
+    "native_heap_bytes": 1044480,
+    "code_bytes": 0,
+    "stack_bytes": 8192,
+    "graphics_bytes": 0,
+    "private_other_bytes": 23101440,
+    "system_bytes": 65536,
+    "total_pss_bytes": 24440832
+  }
+}
+```
+
+That is the same screen after a million more records: 22.3 MB more Dart
+heap, which Android counts under `private_other`. Memory that grows under
+`native_heap` or `graphics` while the Dart heap stays flat belongs to the
+engine, a plugin, decoded images or textures. These numbers say which kind
+of memory grew, not which code allocated it, and they move by a megabyte or
+two between two readings of an idle app.
+
+## Using it from a coding agent
+
+There are two ways in, and they offer the same commands.
+
+### As a skill
+
+```console
+flox setup            # this project: .claude/skills/flutter-perf
+flox setup --user     # every project: ~/.claude/skills/flutter-perf
+flox setup --dir <skills directory>
+```
+
+`setup` installs the `flutter-perf` skill, which teaches an agent the loop
+above: record, read the frame report, follow slow builds into the CPU views
+and slow rasters into the timeline, and confirm a fix with `compare`. The
+skill is [skills/flutter-perf/SKILL.md](skills/flutter-perf/SKILL.md); the
+default locations are the ones Claude Code reads.
+
+### As an MCP server
+
+`flox mcp` serves the commands as tools over the
+[Model Context Protocol](https://modelcontextprotocol.io), on standard input
+and output, for clients that call tools instead of running commands:
+
+```json
+{
+  "mcpServers": {
+    "flox": {"command": "flox", "args": ["mcp"]}
+  }
+}
+```
+
+No separate server has to be running: the client starts `flox mcp`
+itself and stops it when it is done.
+
+| Tool | Does |
+| --- | --- |
+| `doctor`, `record`, `report`, `compare`, `memory`, `startup` | The command of the same name; each option is an argument, with `-` written as `_` |
+| `launch` | Builds and runs the app in profile mode, and returns its `uri_file` once it is up |
+| `stop_app` | Stops that app; the server also stops it on exit |
+| `guide` | Returns the skill's text |
+
+Every tool answers with the same JSON envelope as the command line. The
+server runs one tool at a time. `record`'s `run` and `repeat` arguments run a
+shell command on your machine, so the server offers them only when started
+as `flox mcp --allow-run`.
+
+## Principles
+
+- **Bounded.** Every result has a row limit and says how many rows it left out.
+  Raw traces stay on disk; the agent never has to read one.
+- **Honest.** Results carry their provenance (device, build mode, SDK,
+  revision) and a list of limitations. A profile shows where time went. It does
+  not prove a cause or an improvement.
+- **Profile builds only.** Debug builds and simulators give numbers that do not
+  transfer to users' devices, so flox refuses to report them.
+- **Local.** No hosted service, no project configuration, no telemetry.
+
+## Output
+
+Every command prints one JSON document to stdout.
+
+```json
+{
+  "schema_version": 1,
+  "ok": true,
+  "operation": "report",
+  "inputs": [{"path": "/abs/path/trace.json", "sha256": "…"}],
+  "provenance": {"build_mode": "profile"},
+  "metrics": {},
+  "rows": [],
+  "rows_observed": 0,
+  "rows_truncated": false,
+  "complete": true,
+  "limitations": []
+}
+```
+
+`metrics` cover everything that was measured. `rows` are cut off at `--top`;
+`rows_truncated` says whether there were more, and `rows_observed` how many.
+`complete` is about the data, not the rows: it is false when part of what
+was asked for was lost or never captured, and `limitations` then say which
+part.
+
+A failure has `"ok": false` and an `error` with a `code`, a `message` and,
+where one exists, the `remediation` that would let the same request succeed.
+The exit code follows the error code:
+
+| Code | Exit | Meaning |
+| --- | --- | --- |
+| `INVALID_INPUT` | 64 | Unknown command, bad flag or bad value |
+| `DECODE_FAILURE` | 65 | An artifact is not the format it claims to be |
+| `MISSING_OR_CHANGED_INPUT` | 66 | A recording is absent, or was edited after it was made |
+| `UNAVAILABLE_CAPABILITY` | 69 | A tool, device or app capability is missing |
+| `INTERNAL` | 70 | A bug in flox |
+| `IO_FAILURE` | 74 | Reading or writing a file failed |
+
+## Roadmap
+
+1. **Frames (done).** `doctor`, `launch`, `record`, and a frame report: build
+   and raster percentiles, frames over budget, the worst frames.
+2. **CPU and startup (done).** Top functions by self and inclusive time,
+   callers, a slice view for one time window, time to first frame over
+   repeated runs.
+3. **Compare and skill (done).** Baseline against candidate over repeated
+   runs, and an agent skill that teaches the investigation loop.
+4. **Memory, scenarios and MCP (done).** The Dart heap by class and its
+   growth between snapshots, recordings driven by a script and repeated, and
+   an MCP server over the same commands.
+5. **Device statistics (done, Android).** What the compositor showed of
+   the app, thermal status, CPU time by thread and the memory of the whole
+   process, read through `adb`.
+6. **Later.** The same for iOS through `xctrace`. It needs a physical
+   iPhone to build against, and none has been available.
+
+Not planned: parsing Perfetto traces. A trace is a binary file of tens of
+megabytes that flox could only hand over unread, which is the opposite
+of a bounded answer. The questions it was wanted for (was the frame shown
+late, did the thread get a CPU, was the device throttling) are answered
+above from sources a few kilobytes long.
+
+## Development
+
+Requires Dart 3.7 or newer. The example app requires Flutter 3.29 or newer.
+
+```console
+dart pub get
+dart format --output=none --set-exit-if-changed bin lib test
+dart analyze --fatal-infos
+dart test
+dart run bin/flox.dart --help
+```
+
+The [example app](example/README.md) has screens with known performance
+problems. It is the target for tests and demos.
+
+## License
+
+MIT
