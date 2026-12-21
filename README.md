@@ -1,4 +1,11 @@
+<p align="center">
+  <img src="doc/logo.png" width="140" alt="flox logo">
+</p>
+
 # flox
+
+[![CI](https://github.com/imvamoss/flox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imvamoss/flox/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/imvamoss/flox)](LICENSE)
 
 **Bounded runtime performance evidence for Flutter apps, built for coding agents.**
 
@@ -15,7 +22,15 @@ was observed and what the observation cannot establish.
 
 ## Usage
 
-Until the first release, install from a checkout:
+Install from GitHub. It needs the Dart SDK, which comes with Flutter:
+
+```console
+dart pub global activate --source git https://github.com/imvamoss/flox
+```
+
+Pub puts the `flox` command in `~/.pub-cache/bin`; add that directory to
+`PATH` if it is not there yet. To work on flox itself, install from a
+checkout instead:
 
 ```console
 dart pub global activate --source path .
