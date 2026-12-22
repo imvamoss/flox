@@ -407,6 +407,26 @@ and output, for clients that call tools instead of running commands:
 No separate server has to be running: the client starts `flox mcp`
 itself and stops it when it is done.
 
+A client started from a terminal hands its `PATH` on to the server. One
+opened from the Dock or a launcher has only the system's short `PATH`: it
+may not find `flox`, and flox in turn finds neither `flutter` nor `adb`
+(`doctor` then says "`flutter` could not be started"). For such a client,
+name the command by its full path and give the server a `PATH`:
+
+```json
+{
+  "mcpServers": {
+    "flox": {
+      "command": "/Users/you/.pub-cache/bin/flox",
+      "args": ["mcp"],
+      "env": {
+        "PATH": "/Users/you/.pub-cache/bin:/path/to/flutter/bin:/path/to/platform-tools:/usr/bin:/bin"
+      }
+    }
+  }
+}
+```
+
 | Tool | Does |
 | --- | --- |
 | `doctor`, `record`, `report`, `compare`, `memory`, `startup` | The command of the same name; each option is an argument, with `-` written as `_` |
