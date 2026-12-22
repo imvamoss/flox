@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../device/android_device.dart';
-import '../device/device_capture.dart';
 import '../device/device_channel.dart';
+import '../device/device_connect.dart';
+import '../device/ios_device.dart';
 import '../frames/frame_report.dart';
 import '../frames/frame_timing.dart';
 import '../output/envelope.dart';
@@ -28,7 +28,7 @@ final class RecordCommand extends EvidenceCommand {
     StringSink? progress,
     Duration timelineInterval = const Duration(seconds: 1),
     ScenarioRunner scenario = runScenario,
-    DeviceConnector device = AndroidDevice.connect,
+    DeviceConnector device = connectDevice,
   }) : _connect = connect,
        _device = device,
        _scenario = scenario,
@@ -76,16 +76,17 @@ final class RecordCommand extends EvidenceCommand {
         'device',
         valueHelp: 'serial',
         help:
-            'The Android device that runs the app, as `adb devices` lists '
-            'it. Needed only when several have a process with the same id.',
+            'The device that runs the app, when several are connected: '
+            'the serial `adb devices` lists, or the UDID of an iOS device.',
       )
       ..addFlag(
         'device-stats',
         defaultsTo: true,
         help:
-            'Also read what the device itself reports through adb: frames '
-            'the compositor showed late, thermal status, CPU time of each '
-            'thread. Android only.',
+            'Also read what the device itself reports: frames shown late, '
+            'thermal status, CPU time. Through adb on Android; through '
+            'Xcode\'s xctrace on iOS, which adds some seconds to every '
+            'recording.',
       );
     argParser.addFlag(
       'timeline-chunks',
@@ -258,10 +259,7 @@ final class RecordCommand extends EvidenceCommand {
   }) async {
     final received = <FrameTiming>[];
     final subscription = (await app.frames()).listen(received.add);
-    final thermalStart = await device?.thermal();
-    final threadsStart = await device?.threadTimes();
-    final threadsWatch = Stopwatch()..start();
-    await device?.beginDisplayStats();
+    await device?.begin();
     await app.beginCapture();
     final clockStartUs = await app.clockMicros();
     final stopwatch = Stopwatch()..start();
@@ -310,8 +308,7 @@ final class RecordCommand extends EvidenceCommand {
     _progress?.writeln('Recording stopped. Reading what the app captured.');
     // The device goes on counting until it is asked, so ask now, while the
     // timeline is being read.
-    final displayRead = device?.endDisplayStats();
-    final threadsRead = device?.threadTimes().whenComplete(threadsWatch.stop);
+    final captureRead = device?.end();
 
     // CPU samples and timeline events are read by clock range. The rest
     // of the timeline goes first, before anything else takes time:
@@ -329,23 +326,10 @@ final class RecordCommand extends EvidenceCommand {
     }
     await Future<void>.delayed(_flushDelay);
     await subscription.cancel();
-    final threadsEnd = await threadsRead;
-    final capture =
-        device == null
-            ? null
-            : DeviceCapture(
-              thermalStart: thermalStart,
-              thermalEnd: await device.thermal(),
-              display: await displayRead,
-              threads:
-                  threadsStart == null || threadsEnd == null
-                      ? null
-                      : DeviceCapture.threadsBetween(threadsStart, threadsEnd),
-              threadsIntervalUs:
-                  threadsStart == null || threadsEnd == null
-                      ? null
-                      : threadsWatch.elapsedMicroseconds,
-            );
+    if (captureRead != null && device is IosDevice) {
+      _progress?.writeln('Reading what the device traced.');
+    }
+    final capture = await captureRead;
 
     final scenario = switch (await outcome) {
       null => null,

@@ -99,7 +99,13 @@ Evidence memoryReport({
           'isolate. Decoded images, GPU memory and other native allocations '
           'are not in them; external_bytes is the part of them that Dart '
           'objects keep alive.',
-      if (snapshot.process != null)
+      if (snapshot.process?.containsKey('physical_footprint_bytes') ?? false)
+        'process is the whole process as iOS counts it, from the Activity '
+            'Monitor instrument. physical_footprint is the figure iOS '
+            'holds against an app when memory runs short, and resident '
+            'what is in memory now. It says how much grew, not which code '
+            'allocated it or what kind of memory it is.'
+      else if (snapshot.process != null)
         'process is the whole process as Android counts it (proportional '
             'set size, from dumpsys meminfo): native_heap is what the '
             'engine, plugins and native libraries allocated, graphics is '

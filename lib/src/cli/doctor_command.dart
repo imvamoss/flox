@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../device/android_device.dart';
+import '../device/ios_device.dart';
 import '../flutter_tool.dart';
 import '../output/envelope.dart';
 import '../vm/app_connection.dart';
@@ -40,8 +41,8 @@ final class DoctorCommand extends EvidenceCommand {
 
   @override
   String get description =>
-      'Check the Flutter tool, the connected devices, adb and the running '
-      'app.';
+      'Check the Flutter tool, the connected devices, adb, xctrace and '
+      'the running app.';
 
   @override
   Future<Evidence> collect() async {
@@ -53,6 +54,7 @@ final class DoctorCommand extends EvidenceCommand {
       await _checkFlutter(flutter),
       await _checkDevices(flutter),
       await _checkAdb(),
+      await _checkXctrace(),
       await _checkApp(),
     ];
     return Evidence(
@@ -189,6 +191,58 @@ final class DoctorCommand extends EvidenceCommand {
       'adb lists ${serials.length} connected '
           '${serials.length == 1 ? 'device' : 'devices'}; record and memory '
           'add $adds.',
+    );
+  }
+
+  /// Whether `record` and `memory` can also ask an iOS device itself.
+  /// Never a failure: everything else works without Xcode.
+  Future<Map<String, Object?>> _checkXctrace() async {
+    const adds =
+        'what an iOS device itself reports: frames shown a second, thermal '
+        'state, CPU time and memory of the process';
+    var found = false;
+    try {
+      final version = await _run('xcrun', const [
+        'xctrace',
+        'version',
+      ]).timeout(const Duration(seconds: 10));
+      found = version.exitCode == 0;
+    } on Exception {
+      // Not a Mac, or no Xcode.
+    }
+    final devices = found ? await IosDevice.listDevices(_run) : null;
+    if (devices == null) {
+      return _check(
+        'xctrace',
+        'skipped',
+        'Xcode\'s xctrace was not found, so record and memory leave out '
+            '$adds.',
+        'Install Xcode, on a Mac. Not needed for Android.',
+      );
+    }
+    if (devices.isEmpty) {
+      return _check(
+        'xctrace',
+        'skipped',
+        'Xcode lists no connected iOS device, so record and memory leave '
+            'out $adds.',
+      );
+    }
+    if (devices.every((device) => !device.developerMode)) {
+      return _check(
+        'xctrace',
+        'warn',
+        'Developer Mode is off on the connected iOS device, so record and '
+            'memory leave out $adds.',
+        'Turn on Developer Mode under Settings, Privacy & Security.',
+      );
+    }
+    return _check(
+      'xctrace',
+      'ok',
+      'Xcode lists ${devices.length} connected iOS '
+          '${devices.length == 1 ? 'device' : 'devices'}; record and memory '
+          'add $adds. Each recording takes about ten seconds longer for it.',
     );
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'auto_scroll.dart';
 import 'scenario.dart';
 
 void main() => runApp(const FloxExampleApp());
@@ -12,9 +13,14 @@ class FloxExampleApp extends StatelessWidget {
     return MaterialApp(
       title: 'flox example',
       theme: ThemeData(colorSchemeSeed: Colors.deepOrange),
+      initialRoute: autoplayRoute.isEmpty ? '/' : autoplayRoute,
       routes: {
         '/': (_) => const ScenarioListPage(),
-        for (final scenario in scenarios) scenario.route: scenario.builder,
+        for (final scenario in scenarios)
+          scenario.route:
+              scenario.route == autoplayRoute
+                  ? (context) => AutoScroll(child: scenario.builder(context))
+                  : scenario.builder,
       },
     );
   }

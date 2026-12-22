@@ -7,16 +7,11 @@ abstract interface class DeviceChannel {
   /// The device's model and operating system version.
   Map<String, Object?> get provenance;
 
-  Future<ThermalState?> thermal();
+  /// Starts watching the app; returns once the device is counting.
+  Future<void> begin();
 
-  /// Starts the compositor's count of the app's frames from zero.
-  Future<void> beginDisplayStats();
-
-  /// What the compositor counted since [beginDisplayStats].
-  Future<DisplayStats?> endDisplayStats();
-
-  /// The running totals of every thread of the app, by thread id.
-  Future<Map<int, ThreadTimes>?> threadTimes();
+  /// What the device saw since [begin]. Parts it could not give are null.
+  Future<DeviceCapture> end();
 
   /// The memory of the app's process by category, in bytes.
   Future<Map<String, int>?> processMemory();

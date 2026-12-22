@@ -1,21 +1,27 @@
 /// How hot the device was, as it reports itself.
 final class ThermalState {
-  const ThermalState({required this.status, this.batteryCelsius});
+  const ThermalState({required this.status, this.batteryCelsius, this.name});
 
   factory ThermalState.fromJson(Map<String, Object?> json) => ThermalState(
     status: json['status'] as int,
     batteryCelsius: (json['battery_c'] as num?)?.toDouble(),
+    name: json['name'] as String?,
   );
 
-  /// Android's thermal status: 0 is none, 1 light throttling, 2 moderate,
-  /// 3 severe, and upwards.
+  /// 0 when the device runs freely, higher the more it holds back. On
+  /// Android its thermal status: 1 light throttling, 2 moderate, 3 severe,
+  /// and upwards. On iOS 1 is fair, 2 serious, 3 critical.
   final int status;
 
   final double? batteryCelsius;
 
+  /// The system's own word for [status], where it has one.
+  final String? name;
+
   Map<String, Object?> toJson() => {
     'status': status,
     'battery_c': batteryCelsius,
+    if (name != null) 'name': name,
   };
 }
 
@@ -114,14 +120,23 @@ final class ThreadUsage {
 /// A thread's running totals since it started, in microseconds.
 typedef ThreadTimes = ({String name, int cpuUs, int waitUs});
 
+/// What the display showed over about a second, starting [startUs] into
+/// the trace.
+typedef DisplayRateSample =
+    ({int startUs, int durationUs, double framesPerSecond});
+
 /// What the device said about a recording, beside what the app's VM said.
 final class DeviceCapture {
   const DeviceCapture({
+    this.source,
     this.thermalStart,
     this.thermalEnd,
     this.display,
+    this.displayRate,
     this.threads,
     this.threadsIntervalUs,
+    this.processCpuUs,
+    this.processIntervalUs,
   });
 
   factory DeviceCapture.fromJson(Map<String, Object?> json) {
@@ -132,6 +147,20 @@ final class DeviceCapture {
     final display = json['display'] as Map<String, Object?>?;
     final threads = json['threads'] as List<Object?>?;
     return DeviceCapture(
+      source: json['source'] as String?,
+      displayRate: switch (json['display_rate']) {
+        final List<Object?> samples => [
+          for (final sample in samples.cast<Map<String, Object?>>())
+            (
+              startUs: sample['start_us'] as int,
+              durationUs: sample['duration_us'] as int,
+              framesPerSecond: (sample['fps'] as num).toDouble(),
+            ),
+        ],
+        _ => null,
+      },
+      processCpuUs: json['process_cpu_us'] as int?,
+      processIntervalUs: json['process_interval_us'] as int?,
       thermalStart: thermal('thermal_start'),
       thermalEnd: thermal('thermal_end'),
       display: display == null ? null : DisplayStats.fromJson(display),
@@ -146,9 +175,23 @@ final class DeviceCapture {
     );
   }
 
+  /// The tool the device was asked through: `adb` or `xctrace`.
+  final String? source;
+
   final ThermalState? thermalStart;
+
+  /// The state at the end; through xctrace the worst after the start.
   final ThermalState? thermalEnd;
   final DisplayStats? display;
+
+  /// How many frames a second the display showed, where the device gives
+  /// that in place of [display].
+  final List<DisplayRateSample>? displayRate;
+
+  /// The CPU time of the whole process over [processIntervalUs], where the
+  /// device does not give it by thread.
+  final int? processCpuUs;
+  final int? processIntervalUs;
 
   /// The threads that ran, and for how long, over [threadsIntervalUs].
   final List<ThreadUsage>? threads;
@@ -168,11 +211,25 @@ final class DeviceCapture {
   }
 
   Map<String, Object?> toJson() => {
+    'source': source,
     'thermal_start': thermalStart?.toJson(),
     'thermal_end': thermalEnd?.toJson(),
     'display': display?.toJson(),
     'threads': threads == null ? null : [for (final t in threads!) t.toJson()],
     'threads_interval_us': threadsIntervalUs,
+    if (displayRate case final samples?)
+      'display_rate': [
+        for (final sample in samples)
+          {
+            'start_us': sample.startUs,
+            'duration_us': sample.durationUs,
+            'fps': sample.framesPerSecond,
+          },
+      ],
+    if (processCpuUs != null) ...{
+      'process_cpu_us': processCpuUs,
+      'process_interval_us': processIntervalUs,
+    },
   };
 
   /// The usage of each thread between two readings of its running totals.

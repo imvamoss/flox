@@ -20,3 +20,11 @@ not give representative numbers.
 ```console
 flutter run --profile
 ```
+
+A screen can scroll by itself, for recordings that need no hand on the
+device, and for iOS, where no command can swipe for you. The app then opens
+on that screen and swipes it down and back up until it is closed:
+
+```console
+flutter run --profile --dart-define=AUTOPLAY=/build-jank
+```

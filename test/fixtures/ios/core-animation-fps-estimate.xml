@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<trace-query-result>
+<node xpath='//trace-toc[1]/run[1]/data[1]/table[9]'><schema name="core-animation-fps-estimate"><col><mnemonic>interval</mnemonic><name>Interval</name><engineering-type>start-time</engineering-type></col><col><mnemonic>period</mnemonic><name>Period</name><engineering-type>duration</engineering-type></col><col><mnemonic>fps</mnemonic><name>Frames Per Second</name><engineering-type>fps</engineering-type></col><col><mnemonic>device-utilization</mnemonic><name>GPU Hardware Utilization</name><engineering-type>percent</engineering-type></col></schema><row><start-time id="1" fmt="00:00.000.000">0</start-time><duration id="2" fmt="1.79 ms">1793000</duration><fps id="3" fmt="0 FPS">0.000000000</fps><percent id="4" fmt="0.0%">0.000000000</percent></row>
+<row><start-time id="5" fmt="00:00.001.793">1793000</start-time><duration id="6" fmt="1.01 s">1014202000</duration><fps id="7" fmt="53 FPS">53.000000000</fps><percent ref="4"/></row>
+<row><start-time id="8" fmt="00:01.015.995">1015995000</start-time><duration id="9" fmt="1.01 s">1007025000</duration><fps id="10" fmt="56 FPS">56.000000000</fps><percent ref="4"/></row>
+<row><start-time id="11" fmt="00:02.023.020">2023020000</start-time><duration id="12" fmt="1.01 s">1010977000</duration><fps id="13" fmt="60 FPS">60.000000000</fps><percent id="14" fmt="38.0%">38.000000000</percent></row>
+<row><start-time id="15" fmt="00:03.033.997">3033997000</start-time><duration id="16" fmt="1.01 s">1013909000</duration><fps id="17" fmt="58 FPS">58.000000000</fps><percent ref="4"/></row>
+<row><start-time id="18" fmt="00:04.047.906">4047906000</start-time><duration id="19" fmt="1.01 s">1013706000</duration><fps id="20" fmt="57 FPS">57.000000000</fps><percent ref="4"/></row>
+<row><start-time id="21" fmt="00:05.061.612">5061612000</start-time><duration id="22" fmt="1.01 s">1013470000</duration><fps id="23" fmt="52 FPS">52.000000000</fps><percent ref="4"/></row>
+<row><start-time id="24" fmt="00:06.075.082">6075082000</start-time><duration id="25" fmt="1.01 s">1013421000</duration><fps ref="20"/><percent ref="4"/></row>
+</node></trace-query-result>

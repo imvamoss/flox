@@ -21,7 +21,15 @@ time statistics, the App Summary of `dumpsys meminfo`, the head of
 parsers are tested against them, with expected values counted by code that
 does not use flox.
 
-The project and its example app were renamed after these were captured.
+`ios/` holds three tables that `xctrace export` wrote, one at a time, from
+a seven second trace of the example app scrolling its `/build-jank` screen
+by itself on an iPhone 15 Pro Max (iOS 27.4, Xcode 26.2), with the Core
+Animation FPS, Thermal State and Activity Monitor instruments. They are as
+exported. `devices.json` beside them is written by hand in the shape of
+`devicectl list devices`, with made-up names and identifiers.
+
+The project and its example app were renamed after the recordings and the
+Android files were captured.
 The names inside them were changed to match and the digests recomputed; no
 number was touched.
 

@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import '../device/android_device.dart';
 import '../device/device_channel.dart';
+import '../device/device_connect.dart';
 import '../memory/memory_report.dart';
 import '../memory/memory_snapshot.dart';
 import '../output/envelope.dart';
@@ -15,7 +15,7 @@ final class MemoryCommand extends EvidenceCommand {
   MemoryCommand(
     super.out, {
     AppConnector connect = VmServiceAppConnection.connect,
-    DeviceConnector device = AndroidDevice.connect,
+    DeviceConnector device = connectDevice,
     DateTime Function() now = DateTime.now,
   }) : _connect = connect,
        _device = device,
@@ -60,15 +60,16 @@ final class MemoryCommand extends EvidenceCommand {
         'device',
         valueHelp: 'serial',
         help:
-            'The Android device that runs the app, as `adb devices` lists '
-            'it. Needed only when several have a process with the same id.',
+            'The device that runs the app, when several are connected: '
+            'the serial `adb devices` lists, or the UDID of an iOS device.',
       )
       ..addFlag(
         'device-stats',
         defaultsTo: true,
         help:
-            'Also read the memory of the whole process through adb: native '
-            'heap, graphics, code. Android only.',
+            'Also read the memory of the whole process: by category '
+            'through adb on Android, its footprint through Xcode\'s '
+            'xctrace on iOS, which takes about ten seconds.',
       )
       ..addFlag(
         'gc',

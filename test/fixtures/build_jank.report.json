@@ -41,7 +41,8 @@
     "slow_raster_count": 0,
     "janky_frame_count": 196,
     "janky_frame_percent": 46.9,
-    "display": null
+    "display": null,
+    "display_rate": null
   },
   "rows": [
     {
@@ -82,7 +83,7 @@
   "rows_truncated": true,
   "complete": true,
   "limitations": [
-    "A frame is janky here when its build or its raster time alone exceeds the frame budget. That does not prove the frame was dropped on screen; display, when the device gave it, says what was shown.",
+    "A frame is janky here when its build or its raster time alone exceeds the frame budget. That does not prove the frame was dropped on screen; display or display_rate, when the device gave one, says what was shown.",
     "Flutter renders a frame only when something changes, so time the app spent idle is not represented."
   ]
 }

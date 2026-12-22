@@ -2,23 +2,28 @@
   <img src="doc/logo.png" width="140" alt="flox logo">
 </p>
 
-# flox
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="doc/wordmark-dark.svg">
+    <img src="doc/wordmark-light.svg" height="68" alt="flox">
+  </picture>
+</h1>
 
-[![CI](https://github.com/imvamoss/flox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imvamoss/flox/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/github/license/imvamoss/flox)](LICENSE)
+<p align="center">
+  <a href="https://github.com/imvamoss/flox/actions/workflows/ci.yml"><img src="https://github.com/imvamoss/flox/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://codecov.io/gh/imvamoss/flox"><img src="https://codecov.io/gh/imvamoss/flox/graph/badge.svg" alt="Coverage"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/imvamoss/flox" alt="License: MIT"></a>
+</p>
 
-**Bounded runtime performance evidence for Flutter apps, built for coding agents.**
+<p align="center">
+  <strong>Bounded runtime performance evidence for Flutter apps, built for coding agents.</strong>
+</p>
 
 A coding agent can read your Flutter code, but it cannot see where a running
-app spends its time. flox measures a profile build through the Dart VM
+app spends its time. `flox` measures a profile build through the Dart VM
 Service and returns small, typed JSON: frame timings, CPU hotspots, startup
-time. The agent forms the hypothesis and edits the code; flox reports what
+time. The agent forms the hypothesis and edits the code; `flox` reports what
 was observed and what the observation cannot establish.
-
-> **Status: early.** Frame timings, CPU hotspots, timeline slices, startup
-> time, memory by class, scripted recordings, comparison between recordings,
-> the agent skill and the MCP server work on Android. iOS has not been
-> verified. See the roadmap below.
 
 ## Usage
 
@@ -36,7 +41,8 @@ checkout instead:
 dart pub global activate --source path .
 ```
 
-Then run these from the directory of a Flutter app, with a device connected.
+Then run these from the directory of a Flutter app, with a device connected:
+an Android device, or an iPhone or iPad with Developer Mode on.
 
 ```console
 flox doctor                          # Flutter, devices, running app
@@ -67,7 +73,9 @@ longest it may take. A command that fails saves nothing. `--repeat <n>`
 records the command that many times over, into `run_1`, `run_2` and so on
 under `--out`, and reports the spread of every frame metric across the runs.
 The command has to leave the app where it found it, so that each run shows
-the same thing.
+the same thing. Nothing on a Mac can swipe on an iPhone the way `adb` does
+on Android, so on iOS the command only sets the length of the window while
+a person, or the app itself, does the scrolling.
 
 `report` reads a saved recording, so one measurement answers several
 questions:
@@ -227,6 +235,40 @@ such numbers, counts only frames drawn by Android's own UI toolkit and
 reports a single frame for a Flutter app, so flox reads SurfaceFlinger
 instead.
 
+On iOS, with Xcode installed, `record` runs Xcode's `xctrace` beside the
+recording, and the frame report gains how many frames a second the display
+showed:
+
+```json
+{
+  "display_rate": {
+    "seconds": 11,
+    "presented_frames": 636,
+    "frames_per_second": {"min": 53.0, "median": 57.0, "max": 60.0}
+  }
+}
+```
+
+That is ten seconds of the example's `/build-jank` screen scrolling by
+itself on an iPhone 15 Pro Max, swiping for 600 ms of every second. The
+same recording holds 611 frames at 120 Hz, 12.3% of them janky, with a
+build time of 0.1 ms at the median and 36 ms at the 99th percentile.
+
+`report --view device` lists those seconds one by one, with the thermal
+state and the CPU time of the whole process. That is less than Android
+gives: frames a second where Android times every frame, and one CPU figure
+where Android has one for each thread. Two instruments that promise more
+were tried on an iPhone 15 Pro Max and left out. Animation Hitches reported
+no hitch on the example's janky screen, as `gfxinfo` does on Android. The
+Display instrument does time every frame shown, but `xctrace` crashed at the
+end of more than half the recordings made with it and left a trace that
+cannot be read (Xcode 26.2 against iOS 27.4).
+
+The trace costs about ten seconds on top of each recording. It did not
+change what is measured: four recordings with it against four without
+showed no clear change in any frame metric. `--device <UDID>` names the
+device when several are connected.
+
 ### Finding the cause
 
 On the same screen, `report --view cpu-top --package flox_example` names
@@ -244,6 +286,9 @@ the function to blame:
   "inclusive_percent": 75.1
 }
 ```
+
+On the iPhone the same view names the same function, with 72.6% of the
+samples.
 
 The VM samples only threads that run Dart code, so a raster problem does not
 show up here. Use the `slices` view for the raster thread.
@@ -303,6 +348,25 @@ heap, which Android counts under `private_other`. Memory that grows under
 engine, a plugin, decoded images or textures. These numbers say which kind
 of memory grew, not which code allocated it, and they move by a megabyte or
 two between two readings of an idle app.
+
+On iOS, with Xcode, `process` is what a three second trace of the Activity
+Monitor instrument says of the app, which takes about ten seconds:
+
+```json
+{
+  "process": {
+    "physical_footprint_bytes": 229705592,
+    "resident_bytes": 151748608,
+    "anonymous_bytes": 94044160,
+    "compressed_bytes": 7061504,
+    "purgeable_bytes": 2342912
+  }
+}
+```
+
+`physical_footprint_bytes` is the figure iOS holds against an app when
+memory runs short. It is not split by kind of memory, and it moved by four
+megabytes between readings of the example app while it scrolled.
 
 ## Using it from a coding agent
 
@@ -413,11 +477,13 @@ The exit code follows the error code:
 4. **Memory, scenarios and MCP (done).** The Dart heap by class and its
    growth between snapshots, recordings driven by a script and repeated, and
    an MCP server over the same commands.
-5. **Device statistics (done, Android).** What the compositor showed of
-   the app, thermal status, CPU time by thread and the memory of the whole
-   process, read through `adb`.
-6. **Later.** The same for iOS through `xctrace`. It needs a physical
-   iPhone to build against, and none has been available.
+5. **Device statistics (done).** On Android, read through `adb`: what the
+   compositor showed of the app, thermal status, CPU time by thread and the
+   memory of the whole process. On iOS, read through Xcode's `xctrace`:
+   frames shown a second, thermal state, and the CPU time and memory of the
+   process.
+6. **Later.** The time of every frame shown on iOS, once `xctrace` records
+   it without crashing.
 
 Not planned: parsing Perfetto traces. A trace is a binary file of tens of
 megabytes that flox could only hand over unread, which is the opposite

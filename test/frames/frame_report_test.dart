@@ -28,6 +28,7 @@ void main() {
       'janky_frame_count': 3,
       'janky_frame_percent': 75.0,
       'display': null,
+      'display_rate': null,
     });
     expect(report.rows.map((row) => row['number']), [4, 3, 2]);
     expect(report.rows.first, {

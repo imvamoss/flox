@@ -158,4 +158,107 @@ void main() {
     expect(read.thermalStatus, 1);
     expect(const DeviceCapture().thermalStatus, isNull);
   });
+
+  group('what an iOS device gives through xctrace', () {
+    const capture = DeviceCapture(
+      source: 'xctrace',
+      thermalStart: ThermalState(status: 0, name: 'nominal'),
+      thermalEnd: ThermalState(status: 1, name: 'fair'),
+      displayRate: [
+        (startUs: 1000, durationUs: 1000000, framesPerSecond: 60),
+        (startUs: 1001000, durationUs: 1500000, framesPerSecond: 40),
+        (startUs: 2501000, durationUs: 1000000, framesPerSecond: 120),
+        (startUs: 3501000, durationUs: 1000000, framesPerSecond: 0),
+      ],
+      processCpuUs: 1500000,
+      processIntervalUs: 4000000,
+    );
+
+    test('displayRateSummary counts the frames of every sample', () {
+      expect(displayRateSummary(capture.displayRate!), {
+        'seconds': 4,
+        // 60 + 40 * 1.5 + 120 + 0.
+        'presented_frames': 240,
+        'frames_per_second': {'min': 0.0, 'median': 50.0, 'max': 120.0},
+      });
+      expect(displayRateSummary(const []), {
+        'seconds': 0,
+        'presented_frames': 0,
+        'frames_per_second': null,
+      });
+    });
+
+    test('the report lists the seconds in order', () {
+      final report = deviceReport(capture: capture, refreshRateHz: 120, top: 3);
+
+      expect(report.metrics, {
+        'display': null,
+        'display_layer': null,
+        'display_rate': displayRateSummary(capture.displayRate!),
+        'thermal_start': {'status': 0, 'battery_c': null, 'name': 'nominal'},
+        'thermal_end': {'status': 1, 'battery_c': null, 'name': 'fair'},
+        'threads_interval_us': null,
+        'thread_count': null,
+        'threads_cpu_us': null,
+        'process_cpu_us': 1500000,
+        'process_interval_us': 4000000,
+        'process_cpu_percent': 37.5,
+      });
+      expect(report.rows, [
+        {'start_us': 1000, 'duration_us': 1000000, 'frames_per_second': 60.0},
+        {
+          'start_us': 1001000,
+          'duration_us': 1500000,
+          'frames_per_second': 40.0,
+        },
+        {
+          'start_us': 2501000,
+          'duration_us': 1000000,
+          'frames_per_second': 120.0,
+        },
+      ]);
+      expect(report.rowsObserved, 4);
+      expect(report.complete, isTrue);
+      expect(
+        report.limitations,
+        allOf(
+          contains(startsWith('display_rate is how many frames a second')),
+          contains(startsWith('process_cpu_us is the CPU time')),
+          contains(contains('the thermal state "fair" (status 1)')),
+          isNot(contains(contains('compositor'))),
+          isNot(contains(contains('threads could not be read'))),
+        ),
+      );
+    });
+
+    test('says what the trace did not hold', () {
+      final report = deviceReport(
+        capture: const DeviceCapture(source: 'xctrace'),
+        refreshRateHz: 120,
+        top: 3,
+      );
+
+      expect(report.complete, isFalse);
+      expect(report.rows, isEmpty);
+      expect(report.metrics, isNot(contains('process_cpu_us')));
+      expect(
+        report.limitations,
+        allOf(
+          contains(startsWith('The trace does not say what the display')),
+          contains('The app\'s threads could not be read.'),
+        ),
+      );
+    });
+
+    test('survives being saved', () {
+      final read = DeviceCapture.fromJson(capture.toJson());
+
+      expect(read.toJson(), capture.toJson());
+      expect(read.source, 'xctrace');
+      expect(read.displayRate, capture.displayRate);
+      expect(read.thermalStatus, 1);
+      expect(read.thermalEnd!.name, 'fair');
+      expect(read.processCpuUs, 1500000);
+    });
+  });
 }

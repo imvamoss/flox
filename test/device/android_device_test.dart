@@ -160,7 +160,7 @@ totalFrames = 500
       return (run, calls);
     }
 
-    Future<DeviceChannel> connect(
+    Future<AndroidDevice> connect(
       Future<ProcessResult> Function(String, List<String>) run, {
       String? os = 'android',
       int? pid = 42,
@@ -198,6 +198,35 @@ totalFrames = 500
         '-s BBB shell dumpsys SurfaceFlinger --timestats -dump',
         '-s BBB shell dumpsys SurfaceFlinger --timestats -disable',
       ]);
+    });
+
+    test('counts from begin to end', () async {
+      final (run, calls) = adb({'BBB': _package});
+      final device = await connect(run);
+      calls.clear();
+
+      await device.begin();
+      final begun = calls.length;
+      final capture = await device.end();
+
+      // The compositor starts from zero last, so that it counts nothing of
+      // the other readings.
+      expect(
+        calls[begun - 1],
+        '-s BBB shell dumpsys SurfaceFlinger --timestats -clear -enable',
+      );
+      expect(
+        calls[begun],
+        '-s BBB shell dumpsys SurfaceFlinger --timestats -dump',
+      );
+      expect(capture.source, 'adb');
+      expect(capture.thermalStart!.status, 0);
+      expect(capture.thermalEnd!.batteryCelsius, 33.1);
+      expect(capture.display!.presentedFrames, 343);
+      // The same reading at both ends: every thread, none of them busy.
+      expect(capture.threads, hasLength(40));
+      expect(capture.threads!.every((thread) => thread.cpuUs == 0), isTrue);
+      expect(capture.threadsIntervalUs, isNotNull);
     });
 
     test('asks only the named device', () async {

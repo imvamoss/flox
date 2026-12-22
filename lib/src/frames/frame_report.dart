@@ -60,6 +60,10 @@ Evidence frameReport({
               : (janky.length * 1000 / frames.length).round() / 10,
       'display':
           device?.display == null ? null : displaySummary(device!.display!, hz),
+      'display_rate':
+          device?.displayRate == null
+              ? null
+              : displayRateSummary(device!.displayRate!),
     },
     rows: [
       for (final frame in janky.take(top))
@@ -80,11 +84,9 @@ Evidence frameReport({
     limitations: [
       'A frame is janky here when its build or its raster time alone exceeds '
           'the frame budget. That does not prove the frame was dropped on '
-          'screen; display, when the device gave it, says what was shown.',
-      ...deviceLimitations(
-        stats: device?.display,
-        thermalStatus: device?.thermalStatus,
-      ),
+          'screen; display or display_rate, when the device gave one, '
+          'says what was shown.',
+      ...deviceLimitations(device),
       if (deviceUnavailable != null)
         'The device\'s own statistics (what reached the screen, thermal '
             'status, thread times) were not read: $deviceUnavailable.',

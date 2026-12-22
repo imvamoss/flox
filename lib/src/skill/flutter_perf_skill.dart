@@ -27,8 +27,10 @@ are slow, which code makes them slow, and whether a change helped.
 - Run `flox doctor` and fix whatever it reports as `fail`. Before the
   app is launched its `app` check is `skipped`; that is expected. Its `adb`
   check says whether an Android device's own statistics will be added
-  (`display`, thermal status, thread times, process memory). Everything
-  else works without them.
+  (`display`, thermal status, thread times, process memory), and its
+  `xctrace` check the same for an iOS device (`display_rate`, thermal
+  state, CPU time and memory of the process). Everything else works
+  without them.
 
 ## Reading the output
 
@@ -95,7 +97,9 @@ rather than guessing them.
 
 If you cannot drive the device yourself, ask the user to do the interaction:
 run `flox record --duration 10s` and tell them to begin when it prints
-`Recording for` on standard error.
+`Recording for` on standard error. That is the usual way on iOS, which has
+no command like `adb shell input`. On iOS a recording also takes about ten
+seconds longer than its window, while Xcode saves and reads its trace.
 
 Record 5 to 10 seconds. The app keeps CPU samples and timeline events in
 small buffers and overwrites the oldest, so a long recording holds only its
@@ -129,6 +133,12 @@ it again. Look at:
   `janky_frame_count`, because a frame whose build and raster each fit the
   budget can still miss a refresh when the two together do not. When
   `display` is null, a limitation says why.
+- `display_rate`, on iOS: how many frames the display showed in each
+  second, whoever drew them. It cannot say which frames were late. With an
+  animation running throughout, a `frames_per_second.min` well under the
+  display's refresh rate means frames were missed; `report --view device`
+  shows in which second. It covers a second or so more than the recording
+  does, so do not set `presented_frames` against `frame_count`.
 - A limitation naming a thermal status above 0 means the device was
   slowing itself down. Let it cool and record again before blaming code.
 
@@ -143,6 +153,7 @@ frame counter, which started with the app, not with the recording.
 | Raster over budget | The scene is expensive to draw | Step 4b |
 | Neither, but `display.late_frames` is high | Frames fit each half of the budget and still miss refreshes | Treat build and raster p90 together as the cost; step 4a for the larger half |
 | Neither, and few late frames | These frames are not the problem | Ask what the user sees; consider startup (below) |
+| Neither, on iOS, where late frames are not counted | Unknown from the numbers alone | Ask whether the stutter is visible; if so, treat build and raster p90 together as the cost |
 
 ```console
 flox report --view device <directory>
@@ -154,6 +165,11 @@ frames are slow and the CPU views do not explain it: a thread with a large
 `wait_us` was ready to run and had no CPU, so the device was busy with
 something else; a busy thread that is neither the main thread nor
 `1.raster` is native work that the Dart samples cannot see.
+
+On iOS the rows are the seconds of `display_rate` in order, and the metrics
+carry the thermal state and `process_cpu_percent`, the CPU time of the whole
+process with 100 as one core busy throughout. There are no threads. A
+process far busier than the Dart samples account for is doing native work.
 
 ### 4a. Slow build: find the function
 
@@ -294,7 +310,12 @@ heap. Read it like this:
   say that this is inferred, since nothing here names the allocating code.
   These numbers move by a megabyte or two on an idle app, so trust only
   growth well beyond that and that repeats.
-- When `process` is null (iOS, or no `adb`), a heap that stays flat does
+- On iOS, `metrics.process` is not split by kind:
+  `physical_footprint_bytes` is the figure iOS holds against the app. If it
+  grows well beyond the Dart heap's growth, and does so again on repeating
+  the action, the rest is native memory: the same suspects as above.
+  Reading it takes about ten seconds.
+- When `process` is null (no `adb`, no Xcode), a heap that stays flat does
   not clear the app of growing native memory.
 
 `--snapshot <file>` reports on a saved snapshot again without an app, for

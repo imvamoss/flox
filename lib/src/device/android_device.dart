@@ -18,7 +18,7 @@ final class AndroidDevice implements DeviceChannel {
 
   /// Finds the connected device that runs process [pid]. [serial] names it
   /// when more than one is connected; otherwise `ANDROID_SERIAL` does.
-  static Future<DeviceChannel> connect({
+  static Future<AndroidDevice> connect({
     required String? os,
     required int? pid,
     String? serial,
@@ -94,7 +94,41 @@ final class AndroidDevice implements DeviceChannel {
   Future<String?> _shell(List<String> command) =>
       _adb(_run, ['-s', _serial, 'shell', ...command]);
 
+  ThermalState? _thermalStart;
+  Map<int, ThreadTimes>? _threadsStart;
+  final _threadsWatch = Stopwatch();
+
   @override
+  Future<void> begin() async {
+    _thermalStart = await thermal();
+    _threadsStart = await threadTimes();
+    _threadsWatch
+      ..reset()
+      ..start();
+    await beginDisplayStats();
+  }
+
+  @override
+  Future<DeviceCapture> end() async {
+    // The device goes on counting until it is asked, so these go first.
+    final displayRead = endDisplayStats();
+    final threadsEnd = await threadTimes();
+    _threadsWatch.stop();
+    final threadsStart = _threadsStart;
+    final measured = threadsStart != null && threadsEnd != null;
+    return DeviceCapture(
+      source: 'adb',
+      thermalStart: _thermalStart,
+      thermalEnd: await thermal(),
+      display: await displayRead,
+      threads:
+          measured
+              ? DeviceCapture.threadsBetween(threadsStart, threadsEnd)
+              : null,
+      threadsIntervalUs: measured ? _threadsWatch.elapsedMicroseconds : null,
+    );
+  }
+
   Future<ThermalState?> thermal() async {
     final status = parseThermalStatus(
       await _shell(const ['dumpsys', 'thermalservice']) ?? '',
@@ -108,7 +142,7 @@ final class AndroidDevice implements DeviceChannel {
     );
   }
 
-  @override
+  /// Starts the compositor's count of the app's frames from zero.
   Future<void> beginDisplayStats() => _shell(const [
     'dumpsys',
     'SurfaceFlinger',
@@ -117,7 +151,7 @@ final class AndroidDevice implements DeviceChannel {
     '-enable',
   ]);
 
-  @override
+  /// What the compositor counted since [beginDisplayStats].
   Future<DisplayStats?> endDisplayStats() async {
     final dump = await _shell(const [
       'dumpsys',
@@ -135,7 +169,7 @@ final class AndroidDevice implements DeviceChannel {
     return dump == null ? null : parseTimeStats(dump, package);
   }
 
-  @override
+  /// The running totals of every thread of the app, by thread id.
   Future<Map<int, ThreadTimes>?> threadTimes() async {
     final listing = await _shell([
       // The shell's own `read`, not `cat`: starting a process for each

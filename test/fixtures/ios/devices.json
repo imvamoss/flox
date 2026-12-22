@@ -1,0 +1,31 @@
+{
+  "info": {"outcome": "success", "jsonVersion": 2},
+  "result": {
+    "devices": [
+      {
+        "connectionProperties": {"pairingState": "paired", "tunnelState": "connected", "transportType": "wired"},
+        "deviceProperties": {"bootState": "booted", "developerModeStatus": "enabled", "name": "Test iPhone", "osVersionNumber": "27.4"},
+        "hardwareProperties": {"platform": "iOS", "reality": "physical", "marketingName": "iPhone 15 Pro Max", "productType": "iPhone16,2", "udid": "00000000-0000000000000001"},
+        "identifier": "00000000-0000-0000-0000-000000000001"
+      },
+      {
+        "connectionProperties": {"pairingState": "unpaired", "tunnelState": "unavailable"},
+        "deviceProperties": {"bootState": "booted", "developerModeStatus": "enabled", "name": "Unpaired iPad", "osVersionNumber": "26.1"},
+        "hardwareProperties": {"platform": "iOS", "reality": "physical", "marketingName": "iPad Air", "productType": "iPad13,16", "udid": "00000000-0000000000000002"},
+        "identifier": "00000000-0000-0000-0000-000000000002"
+      },
+      {
+        "connectionProperties": {"pairingState": "paired", "tunnelState": "disconnected"},
+        "deviceProperties": {"developerModeStatus": "enabled", "name": "Phone left at home", "osVersionNumber": "26.2"},
+        "hardwareProperties": {"platform": "iOS", "reality": "physical", "marketingName": "iPhone 14", "productType": "iPhone14,7", "udid": "00000000-0000000000000003"},
+        "identifier": "00000000-0000-0000-0000-000000000003"
+      },
+      {
+        "connectionProperties": {"pairingState": "paired", "tunnelState": "connected"},
+        "deviceProperties": {"bootState": "booted", "developerModeStatus": "enabled", "name": "Test Watch", "osVersionNumber": "26.2"},
+        "hardwareProperties": {"platform": "watchOS", "reality": "physical", "marketingName": "Apple Watch", "productType": "Watch7,5", "udid": "00000000-0000000000000004"},
+        "identifier": "00000000-0000-0000-0000-000000000004"
+      }
+    ]
+  }
+}

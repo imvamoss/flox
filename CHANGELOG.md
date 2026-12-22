@@ -33,6 +33,11 @@
 - On Android, `memory` adds the memory of the whole process by category
   (`process`), and with `--baseline` what each grew by (`process_delta`).
 - `doctor` says whether `adb` can reach a device.
+- On iOS, `record` runs Xcode's `xctrace` beside the recording and reads
+  from its trace how many frames a second the display showed
+  (`display_rate` in the frame report), the thermal state and the CPU time
+  of the process; `memory` reads the footprint of the process the same way.
+  `doctor` says whether `xctrace` can reach a device.
 - `mcp` serves the commands as tools over the Model Context Protocol, with
   `launch`, `stop_app` and `guide` tools of its own.
 - Commands that take options only reject anything else instead of ignoring

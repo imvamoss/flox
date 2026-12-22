@@ -128,24 +128,25 @@ void main() {
       setUp(() {
         asked = [];
         device = FakeDevice(
-          thermalStates: const [
-            ThermalState(status: 0, batteryCelsius: 30),
-            ThermalState(status: 1, batteryCelsius: 30.5),
-          ],
-          display: const DisplayStats(
-            layer: 'SurfaceView[app]',
-            presentedFrames: 12,
-            droppedFrames: 1,
-            refreshRateSwitches: 0,
-            presentIntervals: [
-              (fromMs: 16, toMs: 17, count: 9),
-              (fromMs: 33, toMs: 34, count: 2),
+          capture: const DeviceCapture(
+            source: 'adb',
+            thermalStart: ThermalState(status: 0, batteryCelsius: 30),
+            thermalEnd: ThermalState(status: 1, batteryCelsius: 30.5),
+            display: DisplayStats(
+              layer: 'SurfaceView[app]',
+              presentedFrames: 12,
+              droppedFrames: 1,
+              refreshRateSwitches: 0,
+              presentIntervals: [
+                (fromMs: 16, toMs: 17, count: 9),
+                (fromMs: 33, toMs: 34, count: 2),
+              ],
+            ),
+            threads: [
+              ThreadUsage(tid: 1, name: '1.ui', cpuUs: 6000, waitUs: 20),
             ],
+            threadsIntervalUs: 25000,
           ),
-          threadReadings: [
-            {1: (name: '1.ui', cpuUs: 1000, waitUs: 10)},
-            {1: (name: '1.ui', cpuUs: 7000, waitUs: 30)},
-          ],
         );
       });
 
@@ -155,13 +156,7 @@ void main() {
         expect(await recordOn(app, ['--device=ABC']), 0);
 
         expect(asked, [('android', 4242, 'ABC')]);
-        // Counting starts before the app's capture and is read after it.
-        expect(device.calls.take(3), [
-          'thermal',
-          'threadTimes',
-          'beginDisplayStats',
-        ]);
-        expect(device.calls.last, 'thermal');
+        expect(device.calls, ['begin', 'end']);
         expect(metrics()['display'], {
           'presented_frames': 12,
           'dropped_frames': 1,
@@ -197,7 +192,8 @@ void main() {
           'cpu_us': 6000,
           'wait_us': 20,
         });
-        expect(capture.threadsIntervalUs, greaterThan(0));
+        expect(capture.threadsIntervalUs, 25000);
+        expect(capture.source, 'adb');
 
         final recorded = envelope();
         out.clear();
@@ -722,10 +718,19 @@ void main() {
       String devices = '[]',
       int exitCode = 0,
       String? adb,
+      String? xcode,
     }) => (executable, arguments) async {
       if (executable == 'adb') {
         if (adb == null) throw const ProcessException('adb', ['devices']);
         return ProcessResult(0, 0, adb, '');
+      }
+      if (executable == 'xcrun') {
+        if (xcode == null) throw const ProcessException('xcrun', []);
+        // devicectl answers in the file it is given.
+        if (arguments.first == 'devicectl') {
+          File(arguments.last).writeAsStringSync(xcode);
+        }
+        return ProcessResult(0, 0, '', '');
       }
       final stdout =
           arguments.contains('devices')
@@ -775,10 +780,55 @@ void main() {
       );
 
       expect(exitCode, 0);
-      expect(metrics(), {'ok': 3, 'warn': 0, 'fail': 0, 'skipped': 1});
+      expect(metrics(), {'ok': 3, 'warn': 0, 'fail': 0, 'skipped': 2});
       expect(check('flutter')['detail'], 'Flutter 3.38.6, Dart 3.10.7.');
       expect(check('device')['detail'], 'Connected: Pixel 8.');
       expect(check('adb')['detail'], startsWith('adb was not found'));
+      expect(
+        check('xctrace')['detail'],
+        startsWith('Xcode\'s xctrace was not'),
+      );
+    });
+
+    test('says whether xctrace can add what an iOS device reports', () async {
+      String devices(String developerMode) => jsonEncode({
+        'result': {
+          'devices': [
+            {
+              'hardwareProperties': {
+                'platform': 'iOS',
+                'udid': '00000000-0000000000000000',
+                'reality': 'physical',
+              },
+              'deviceProperties': {
+                'bootState': 'booted',
+                'developerModeStatus': developerMode,
+              },
+              'connectionProperties': {'pairingState': 'paired'},
+            },
+          ],
+        },
+      });
+
+      await doctor(run: flutter(xcode: devices('enabled')));
+
+      expect(check('xctrace')['status'], 'ok');
+      expect(
+        check('xctrace')['detail'],
+        startsWith('Xcode lists 1 connected iOS device;'),
+      );
+
+      out.clear();
+      await doctor(run: flutter(xcode: devices('disabled')));
+
+      expect(check('xctrace')['status'], 'warn');
+      expect(check('xctrace')['detail'], startsWith('Developer Mode is off'));
+
+      out.clear();
+      await doctor(run: flutter(xcode: '{"result": {"devices": []}}'));
+
+      expect(check('xctrace')['status'], 'skipped');
+      expect(check('xctrace')['detail'], startsWith('Xcode lists no'));
     });
 
     test('says whether adb can add what the device reports', () async {
@@ -857,6 +907,7 @@ void main() {
         'fvm flutter --version --machine',
         'fvm flutter devices --machine',
         'adb devices',
+        'xcrun xctrace version',
       ]);
     });
   });
