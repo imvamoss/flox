@@ -55,6 +55,43 @@ void main() {
       ]);
     }
 
+    test('says when it had to switch the CPU profiler on', () async {
+      List<Object?> limitations() => envelope()['limitations'] as List<Object?>;
+      Map<String, Object?> saved() =>
+          Recording.open(
+            Directory(p.join(temp.path, 'rec')),
+          ).metadata.provenance;
+
+      expect(await record(FakeApp(frames_: [frame(1, startUs: 2000)])), 0);
+      expect(saved(), isNot(contains('cpu_profiler_started')));
+      expect(limitations().join(), isNot(contains('CPU profiler')));
+
+      out.clear();
+      Directory(p.join(temp.path, 'rec')).deleteSync(recursive: true);
+      final app = FakeApp(
+        frames_: [frame(1, startUs: 2000)],
+        startedCpuProfiler: true,
+      );
+      expect(await record(app), 0);
+      expect(saved()['cpu_profiler_started'], isTrue);
+      expect(
+        limitations(),
+        contains(startsWith('The app\'s CPU profiler was off')),
+      );
+
+      // The saved recording says so again when it is read later.
+      out.clear();
+      await FloxRunner(
+        out: out,
+        err: StringBuffer(),
+        commands: [ReportCommand(out)],
+      ).execute(['report', p.join(temp.path, 'rec')]);
+      expect(
+        limitations(),
+        contains(startsWith('The app\'s CPU profiler was off')),
+      );
+    });
+
     test('saves the frames and reports them', () async {
       final app = FakeApp(
         frames_: [

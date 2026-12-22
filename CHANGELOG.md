@@ -33,6 +33,12 @@
 - On Android, `memory` adds the memory of the whole process by category
   (`process`), and with `--baseline` what each grew by (`process_delta`).
 - `doctor` says whether `adb` can reach a device.
+- `record` switches the CPU profiler on for the recording when the app has
+  it off, as an app opened from the launcher does, so that such an app has
+  CPU samples too.
+- A command gives up after ten seconds, with what to do, when the app
+  accepts the connection and does not answer, as an app that Android
+  stopped in the background does.
 - On iOS, `record` runs Xcode's `xctrace` beside the recording and reads
   from its trace how many frames a second the display showed
   (`display_rate` in the frame report), the thermal state and the CPU time

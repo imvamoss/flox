@@ -65,6 +65,10 @@ final class Recording {
           as Map<String, Object?>?)?['stopped_at_duration'] ==
       true;
 
+  /// Whether the app's CPU profiler was off and was switched on for this
+  /// recording.
+  bool get cpuProfilerStarted => provenance['cpu_profiler_started'] == true;
+
   /// Why the device's own statistics were not read, when they were asked
   /// for and could not be.
   String? get deviceUnavailable => provenance['device_unavailable'] as String?;

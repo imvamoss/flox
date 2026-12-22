@@ -123,6 +123,7 @@ final class ReportCommand extends EvidenceCommand {
         clockStartUs: recording.clockStartUs,
         timelineReads: recording.timelineReads,
         scenarioCutShort: recording.scenarioCutShort,
+        cpuProfilerStarted: recording.cpuProfilerStarted,
         device: device?.$1,
         deviceUnavailable: recording.deviceUnavailable,
         top: top,

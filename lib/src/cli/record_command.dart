@@ -362,6 +362,7 @@ final class RecordCommand extends EvidenceCommand {
         ...?device?.provenance,
         if (capture != null) 'thermal_status': capture.thermalStatus,
         if (deviceUnavailable != null) 'device_unavailable': deviceUnavailable,
+        if (app.startedCpuProfiler) 'cpu_profiler_started': true,
         if (scenario != null)
           'scenario': {
             'command': command,
@@ -393,6 +394,7 @@ final class RecordCommand extends EvidenceCommand {
         clockStartUs: clockStartUs,
         timelineReads: timelineReads,
         scenarioCutShort: recording.scenarioCutShort,
+        cpuProfilerStarted: recording.cpuProfilerStarted,
         device: capture,
         deviceUnavailable: recording.deviceUnavailable,
         top: top,

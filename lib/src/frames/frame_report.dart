@@ -20,6 +20,7 @@ Evidence frameReport({
   int? clockStartUs,
   int timelineReads = 0,
   bool scenarioCutShort = false,
+  bool cpuProfilerStarted = false,
   DeviceCapture? device,
   String? deviceUnavailable,
   List<InputRef> inputs = const [],
@@ -97,6 +98,10 @@ Evidence frameReport({
             '(--timeline-chunks). Each read holds the app up for about a '
             'frame, so these timings are slightly worse than the app left '
             'alone.',
+      if (cpuProfilerStarted)
+        'The app\'s CPU profiler was off, as it is in an app that '
+            '`flutter run` did not start. It was switched on for this '
+            'recording and off again after it.',
       if (scenarioCutShort)
         'The --run command was still running when the recording reached '
             '--duration, and was stopped there.',

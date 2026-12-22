@@ -68,6 +68,13 @@ Interrupting `launch` stops the app and removes the file. If the user
 already has `flutter run --profile` going, pass the URI it printed to later
 commands with `--uri` instead.
 
+A profile build that is already installed on an Android device needs no
+build either. Open it, find the line `The Dart VM service is listening on
+http://127.0.0.1:<port>/...` in `adb logcat -d -s flutter`, run
+`adb forward tcp:<port> tcp:<port>`, and pass that URI as `--uri`. Such an
+app has its CPU profiler off; `record` switches it on for the recording and
+off again after it, and the frame report says so.
+
 ### 2. Record the slow interaction
 
 Bring the app to the screen in question, then record while the interaction

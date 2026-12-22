@@ -18,7 +18,11 @@ final class FakeApp implements AppConnection {
     this.timeline,
     this.heap,
     this.pid,
+    this.startedCpuProfiler = false,
   });
+
+  @override
+  final bool startedCpuProfiler;
 
   /// Null unless a test wants the device asked about the app.
   @override

@@ -62,9 +62,13 @@ It leaves the VM Service URI in `.dart_tool/flox/vm_service_uri`, where
 
 `record` saves the frame timings, the CPU samples and the timeline events of
 the recording window, then prints the frame report and the recording's
-directory (`provenance.recording`). It refuses a debug build. Nothing extra is
-switched on in the app: a profile build already samples the CPU and records
-its timeline.
+directory (`provenance.recording`). It refuses a debug build. An app that
+`flutter run` started already samples the CPU and records its timeline, so
+nothing extra is switched on in it. An app opened another way, from the
+launcher for instance, has its CPU profiler off: `record` switches it on for
+the recording and off again after it, and says so (`cpu_profiler_started`
+in the recording's provenance). On the example app that made no frame metric
+worse: six scripted runs with the profiler on against six with it off.
 
 With `--run <command>`, `record` drives the app itself. The command, for
 instance a script of `adb shell input` gestures, starts when the recording

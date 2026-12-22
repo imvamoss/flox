@@ -36,8 +36,14 @@ abstract interface class AppConnection {
   Future<Stream<FrameTiming>> frames();
 
   /// Empties the VM's CPU sample and timeline buffers, so a capture has
-  /// their whole capacity, and makes sure timeline events are recorded.
+  /// their whole capacity, and makes sure CPU samples are taken and
+  /// timeline events recorded.
   Future<void> beginCapture();
+
+  /// Whether [beginCapture] found the VM's CPU profiler off and switched it
+  /// on. It is off in an app that `flutter run` did not start, one opened
+  /// from the launcher for instance. [close] switches it off again.
+  bool get startedCpuProfiler;
 
   /// CPU samples between two readings of [clockMicros]; null when the VM
   /// cannot provide them.
@@ -83,7 +89,12 @@ final class VmServiceAppConnection implements AppConnection {
 
   /// Connects to the VM Service at [serviceUri], an `http` or `ws` URI as
   /// printed by `flutter run`.
-  static Future<AppConnection> connect(Uri serviceUri) async {
+  ///
+  /// Gives up when the app has not answered within [timeout].
+  static Future<AppConnection> connect(
+    Uri serviceUri, {
+    Duration timeout = _connectTimeout,
+  }) async {
     final wsUri =
         serviceUri.isScheme('ws') || serviceUri.isScheme('wss')
             ? serviceUri
@@ -91,9 +102,7 @@ final class VmServiceAppConnection implements AppConnection {
 
     final VmService service;
     try {
-      service = await vmServiceConnectUri(
-        wsUri.toString(),
-      ).timeout(_connectTimeout);
+      service = await vmServiceConnectUri(wsUri.toString()).timeout(timeout);
     } on Exception catch (error) {
       // SocketException, WebSocketException or TimeoutException.
       throw Failure(
@@ -107,9 +116,9 @@ final class VmServiceAppConnection implements AppConnection {
     }
 
     try {
-      final vm = await service.getVM();
+      final vm = await service.getVM().timeout(timeout);
       for (final ref in vm.isolates ?? const <IsolateRef>[]) {
-        final isolate = await service.getIsolate(ref.id!);
+        final isolate = await service.getIsolate(ref.id!).timeout(timeout);
         final extensions = isolate.extensionRPCs ?? const <String>[];
         if (!extensions.any((name) => name.startsWith('ext.flutter.'))) {
           continue;
@@ -137,6 +146,16 @@ final class VmServiceAppConnection implements AppConnection {
     } on Failure {
       await service.dispose();
       rethrow;
+    } on TimeoutException {
+      // The port forward of a stopped process still accepts connections.
+      await service.dispose();
+      throw Failure(
+        FailureCode.unavailableCapability,
+        'The app at $serviceUri accepted the connection but does not answer.',
+        remediation:
+            'Bring the app to the front of its device: Android stops an app '
+            'that is in the background. If it is on screen, restart it.',
+      );
     } on Exception catch (error) {
       await service.dispose();
       throw Failure(
@@ -151,6 +170,10 @@ final class VmServiceAppConnection implements AppConnection {
 
   /// The streams that were recording before [beginCapture] added to them.
   List<String>? _streamsToRestore;
+
+  @override
+  bool startedCpuProfiler = false;
+  bool _profilerChecked = false;
 
   @override
   final BuildMode buildMode;
@@ -235,6 +258,7 @@ final class VmServiceAppConnection implements AppConnection {
 
   @override
   Future<void> beginCapture() async {
+    await _startCpuProfiler();
     try {
       final recorded =
           (await _service.getVMTimelineFlags()).recordedStreams ?? const [];
@@ -248,6 +272,24 @@ final class VmServiceAppConnection implements AppConnection {
       await _service.clearCpuSamples(_isolateId);
     } on Exception {
       // The capture then reads whatever the buffers hold.
+    }
+  }
+
+  /// Only Flutter's tool asks the engine for the profiler when it starts
+  /// an app. Without it the VM refuses to give CPU samples.
+  Future<void> _startCpuProfiler() async {
+    if (_profilerChecked) return;
+    _profilerChecked = true;
+    try {
+      final flags = (await _service.getFlagList()).flags ?? const <Flag>[];
+      final off = flags.any(
+        (flag) => flag.name == 'profiler' && flag.valueAsString == 'false',
+      );
+      if (!off) return;
+      startedCpuProfiler =
+          await _service.setFlag('profiler', 'true') is Success;
+    } on Exception {
+      // The recording then has no CPU samples.
     }
   }
 
@@ -314,6 +356,13 @@ final class VmServiceAppConnection implements AppConnection {
         await _service.setVMTimelineFlags(streams);
       } on Exception {
         // The app is gone; there is nothing left to restore.
+      }
+    }
+    if (startedCpuProfiler) {
+      try {
+        await _service.setFlag('profiler', 'false');
+      } on Exception {
+        // Gone as well.
       }
     }
     await _service.dispose();
