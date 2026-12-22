@@ -251,6 +251,7 @@ void main() {
 
       final stopped = await tools['stop_app']!.call(const {});
       expect(jsonDecode(stopped.text), containsPair('operation', 'stop_app'));
+      expect(stopped.text, isNot(contains('\n')));
 
       final bad = await tools['launch']!.call({'flutter_args': 'x'});
       expect(bad.ok, isFalse);

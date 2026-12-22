@@ -1,3 +1,9 @@
+import 'dart:convert';
+
+/// [envelope] on one line. The command line indents its JSON for people to
+/// read; a model pays for every space of it and reads it no better.
+String compactEnvelope(Map<String, Object?> envelope) => jsonEncode(envelope);
+
 /// What a tool call produced: the text of a JSON envelope, and whether it
 /// reports success.
 typedef ToolOutput = ({String text, bool ok});

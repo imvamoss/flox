@@ -434,8 +434,9 @@ name the command by its full path and give the server a `PATH`:
 | `stop_app` | Stops that app; the server also stops it on exit |
 | `guide` | Returns the skill's text |
 
-Every tool answers with the same JSON envelope as the command line. The
-server runs one tool at a time. `record`'s `run` and `repeat` arguments run a
+Every tool answers with the same JSON envelope as the command line, written
+on one line: a model pays for indentation and does not need it. The server
+runs one tool at a time. `record`'s `run` and `repeat` arguments run a
 shell command on your machine, so the server offers them only when started
 as `flox mcp --allow-run`.
 

@@ -71,6 +71,8 @@ void main() {
   }) async {
     final output = await tool.call(arguments);
     expect(output.ok, ok, reason: output.text);
+    // One line: a model pays for the indentation the command line prints.
+    expect(output.text, isNot(contains('\n')));
     return jsonDecode(output.text) as Map<String, Object?>;
   }
 

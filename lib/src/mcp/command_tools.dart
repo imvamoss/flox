@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
@@ -125,7 +127,7 @@ McpTool _commandTool(
       err: err ?? StringBuffer(),
       commands: commands(out),
     ).execute(argv);
-    return (text: out.toString().trimRight(), ok: exitCode == 0);
+    return (text: _compact(out.toString().trimRight()), ok: exitCode == 0);
   }
 
   return McpTool(
@@ -156,7 +158,7 @@ McpTool _commandTool(
         return await call(arguments);
       } on Failure catch (failure) {
         return (
-          text: encodeEnvelope(failure.toJson(operation: name)),
+          text: compactEnvelope(failure.toJson(operation: name)),
           ok: false,
         );
       }
@@ -199,6 +201,16 @@ List<String> _strings(String key, Object value, {required bool list}) {
           '$key must be text, not ${_show(item)}.',
         ),
   ];
+}
+
+/// What a command printed, as [compactEnvelope] would write it.
+String _compact(String printed) {
+  try {
+    return compactEnvelope(jsonDecode(printed) as Map<String, Object?>);
+  } on FormatException {
+    // Usage text, which a command prints when asked for help.
+    return printed;
+  }
 }
 
 String _show(Object? value) => value is String ? '"$value"' : '$value';

@@ -124,12 +124,12 @@ Future<ToolOutput> _envelope(
   try {
     final evidence = await run();
     return (
-      text: encodeEnvelope(evidence.toJson(operation: operation)),
+      text: compactEnvelope(evidence.toJson(operation: operation)),
       ok: true,
     );
   } on Failure catch (failure) {
     return (
-      text: encodeEnvelope(failure.toJson(operation: operation)),
+      text: compactEnvelope(failure.toJson(operation: operation)),
       ok: false,
     );
   }
