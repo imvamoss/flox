@@ -45,6 +45,11 @@ abstract interface class AppConnection {
   /// from the launcher for instance. [close] switches it off again.
   bool get startedCpuProfiler;
 
+  /// Has the framework name every widget it builds and every render object
+  /// it lays out or paints in the timeline, until [close]. False when the
+  /// app does not offer that.
+  Future<bool> traceWidgets();
+
   /// CPU samples between two readings of [clockMicros]; null when the VM
   /// cannot provide them.
   Future<CpuProfile?> cpuProfile({required int startUs, required int endUs});
@@ -275,6 +280,39 @@ final class VmServiceAppConnection implements AppConnection {
     }
   }
 
+  /// What the framework writes to the timeline only when asked.
+  static const _widgetTracing = [
+    'ext.flutter.profileWidgetBuilds',
+    'ext.flutter.profileRenderObjectLayouts',
+    'ext.flutter.profileRenderObjectPaints',
+  ];
+
+  /// The tracing that [traceWidgets] switched on, to switch off again.
+  final _tracingToRestore = <String>[];
+
+  @override
+  Future<bool> traceWidgets() async {
+    try {
+      for (final extension in _widgetTracing) {
+        final before = await _service.callServiceExtension(
+          extension,
+          isolateId: _isolateId,
+        );
+        if ('${before.json?['enabled']}' == 'true') continue;
+        await _service.callServiceExtension(
+          extension,
+          isolateId: _isolateId,
+          args: {'enabled': 'true'},
+        );
+        _tracingToRestore.add(extension);
+      }
+      return true;
+    } on Exception {
+      // A framework too old to have them, or an app that is gone.
+      return false;
+    }
+  }
+
   /// Only Flutter's tool asks the engine for the profiler when it starts
   /// an app. Without it the VM refuses to give CPU samples.
   Future<void> _startCpuProfiler() async {
@@ -356,6 +394,17 @@ final class VmServiceAppConnection implements AppConnection {
         await _service.setVMTimelineFlags(streams);
       } on Exception {
         // The app is gone; there is nothing left to restore.
+      }
+    }
+    for (final extension in _tracingToRestore) {
+      try {
+        await _service.callServiceExtension(
+          extension,
+          isolateId: _isolateId,
+          args: {'enabled': 'false'},
+        );
+      } on Exception {
+        // Gone as well.
       }
     }
     if (startedCpuProfiler) {

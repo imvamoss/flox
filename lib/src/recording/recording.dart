@@ -9,6 +9,7 @@ import '../device/device_capture.dart';
 import '../frames/frame_timing.dart';
 import '../output/envelope.dart';
 import '../version.dart';
+import '../window.dart';
 
 const _manifestFile = 'manifest.json';
 const _manifestFormat = 'flox.recording';
@@ -42,6 +43,7 @@ final class Recording {
     this.refreshRateHz,
     this.clockStartUs,
     this.timelineReads = 0,
+    this.timelineReadSpans = const [],
   });
 
   final Map<String, Object?> provenance;
@@ -58,6 +60,11 @@ final class Recording {
   /// holds the app up for about a frame.
   final int timelineReads;
 
+  /// When each of those reads was asked for and answered, counted from the
+  /// start of the recording. Empty in a recording saved before they were
+  /// kept.
+  final List<Window> timelineReadSpans;
+
   /// Whether the command that drove the app was stopped when the recording
   /// reached its duration.
   bool get scenarioCutShort =>
@@ -68,6 +75,10 @@ final class Recording {
   /// Whether the app's CPU profiler was off and was switched on for this
   /// recording.
   bool get cpuProfilerStarted => provenance['cpu_profiler_started'] == true;
+
+  /// Whether the app traced every widget it built and every render object
+  /// it laid out or painted (`record --trace-widgets`).
+  bool get widgetTracing => provenance['widget_tracing'] == true;
 
   /// Why the device's own statistics were not read, when they were asked
   /// for and could not be.
@@ -123,6 +134,10 @@ final class Recording {
           'refresh_rate_hz': refreshRateHz,
           'clock_start_us': clockStartUs,
           'timeline_reads': timelineReads,
+          if (timelineReadSpans.isNotEmpty)
+            'timeline_read_spans': [
+              for (final span in timelineReadSpans) span.toJson(),
+            ],
           'provenance': provenance,
           'artifacts': [
             for (final MapEntry(key: role, value: ref) in refs.entries)
@@ -162,6 +177,13 @@ final class Recording {
           refreshRateHz: (manifest['refresh_rate_hz'] as num?)?.toDouble(),
           clockStartUs: manifest['clock_start_us'] as int?,
           timelineReads: manifest['timeline_reads'] as int? ?? 0,
+          timelineReadSpans: [
+            for (final span
+                in (manifest['timeline_read_spans'] as List<Object?>? ??
+                        const [])
+                    .cast<Map<String, Object?>>())
+              Window(span['start_us'] as int, span['end_us'] as int),
+          ],
         ),
       );
     });

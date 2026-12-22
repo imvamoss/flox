@@ -55,6 +55,88 @@ void main() {
       ]);
     }
 
+    group('with --trace-widgets', () {
+      final events = [
+        for (final (phase, name, ts) in [
+          ('B', 'Frame', 2000),
+          ('B', 'BUILD', 2100),
+          ('B', 'Slow', 2200),
+          ('E', 'Slow', 2700),
+          ('E', 'BUILD', 2800),
+          ('E', 'Frame', 2900),
+        ])
+          {'ph': phase, 'name': name, 'ts': ts, 'tid': 1},
+      ];
+
+      Future<int> report(String view) {
+        out.clear();
+        return FloxRunner(
+          out: out,
+          err: StringBuffer(),
+          commands: [ReportCommand(out)],
+        ).execute(['report', '--view=$view', p.join(temp.path, 'rec')]);
+      }
+
+      test('has the app name its widgets, and reports them', () async {
+        final app = FakeApp(
+          frames_: [frame(1, startUs: 2000)],
+          timeline: events,
+        );
+        expect(await record(app, ['--trace-widgets']), 0);
+
+        // Asked before the window opens, and read in pieces so that the
+        // many events are not overwritten.
+        expect(app.calls.take(2), ['traceWidgets', 'beginCapture']);
+        expect(envelope()['provenance'], containsPair('widget_tracing', true));
+        expect(
+          envelope()['limitations'],
+          contains(startsWith('Widget tracing was on')),
+        );
+
+        expect(await report('widgets'), 0);
+        expect(rows().single, {
+          'phase': 'build',
+          'name': 'Slow',
+          'count': 1,
+          'frames': 1,
+          'self_us': 500,
+          'total_us': 500,
+          'max_us': 500,
+        });
+
+        // Every view of the recording says what it was made with.
+        expect(await report('frames'), 0);
+        expect(
+          envelope()['limitations'],
+          contains(startsWith('Widget tracing was on')),
+        );
+      });
+
+      test('fails when the app cannot trace them', () async {
+        final app = FakeApp(frames_: [frame(1, startUs: 2000)])
+          ..tracesWidgets = false;
+
+        expect(await record(app, ['--trace-widgets']), 69);
+        expect(error()['code'], 'UNAVAILABLE_CAPABILITY');
+        expect(error()['message'], contains('widget tracing'));
+        expect(app.calls, isNot(contains('beginCapture')));
+        expect(app.closed, isTrue);
+      });
+
+      test('the widgets view refuses a recording made without it', () async {
+        final app = FakeApp(
+          frames_: [frame(1, startUs: 2000)],
+          timeline: events,
+        );
+        expect(await record(app), 0);
+        expect(app.calls, isNot(contains('traceWidgets')));
+
+        expect(await report('widgets'), 66);
+        expect(error()['code'], 'MISSING_OR_CHANGED_INPUT');
+        expect(error()['remediation'], 'Record again with --trace-widgets.');
+      });
+    });
+
     test('says when it had to switch the CPU profiler on', () async {
       List<Object?> limitations() => envelope()['limitations'] as List<Object?>;
       Map<String, Object?> saved() =>
@@ -652,6 +734,7 @@ void main() {
         // The reads disturb the app, so the recording and its reports say
         // how many there were.
         expect(saved.metadata.timelineReads, chunks.length);
+        expect(saved.metadata.timelineReadSpans, hasLength(chunks.length));
         expect(
           envelope()['provenance'],
           containsPair('timeline_reads', chunks.length),
@@ -660,6 +743,34 @@ void main() {
           envelope()['limitations'],
           contains(contains('read ${chunks.length} times')),
         );
+      });
+
+      test('reads sooner from an app that writes many events', () async {
+        // Each read finds twenty events in a microsecond of the app's
+        // clock: far more than a buffer holds in one interval.
+        final app = FakeApp(clockStepUs: 1, timeline: List.filled(20, event));
+        final code = await FloxRunner(
+          out: out,
+          err: StringBuffer(),
+          commands: [
+            RecordCommand(
+              out,
+              connect: (_) async => app,
+              timelineInterval: const Duration(milliseconds: 20),
+            ),
+          ],
+        ).execute([
+          'record',
+          '--uri=ws://127.0.0.1:1/ws',
+          '--duration=100ms',
+          '--out=${p.join(temp.path, 'rec')}',
+          '--timeline-chunks',
+        ]);
+        expect(code, 0);
+
+        // At the full interval there is time for four reads.
+        final chunks = app.calls.where((call) => call == 'timelineChunk');
+        expect(chunks.length, greaterThan(5));
       });
 
       test('leaves the app alone unless asked', () async {
@@ -1028,6 +1139,7 @@ void main() {
       int timelineReads = 0,
       int? thermalStatus,
       String? deviceModel,
+      bool widgetTracing = false,
     }) {
       final directory = Directory(p.join(temp.path, name));
       Recording(
@@ -1036,6 +1148,7 @@ void main() {
           'dart_version': dartVersion,
           if (thermalStatus != null) 'thermal_status': thermalStatus,
           if (deviceModel != null) 'device_model': deviceModel,
+          if (widgetTracing) 'widget_tracing': true,
         },
         createdAt: DateTime.utc(2026, 12, 21),
         recordedDurationUs: 5000000,
@@ -1169,6 +1282,17 @@ void main() {
         );
       },
     );
+
+    test('says when a recording was made with widget tracing', () async {
+      await compare([
+        '--baseline=${saved('b1', 9000)}',
+        '--candidate=${saved('c1', 4000, timelineReads: 4, widgetTracing: true)}',
+      ]);
+      final limitations = envelope()['limitations'] as List<Object?>;
+      expect(limitations, contains(contains('made with --trace-widgets')));
+      // One reason not to trust the difference is enough.
+      expect(limitations, isNot(contains(contains('--timeline-chunks'))));
+    });
 
     test('takes a directory of runs as the runs inside it', () async {
       for (final side in ['base', 'cand']) {

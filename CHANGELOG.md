@@ -18,6 +18,14 @@
   timeline buffer. Recordings and reports carry `timeline_reads`.
 - The slices view reports `frames_without_events` and flags a gap in the
   middle of a recording, not only a lost start.
+- `record --trace-widgets` has the app name each widget it builds and each
+  render object it lays out or paints, and `report --view widgets` ranks
+  them by their own time. The tracing is switched off again after the
+  recording; reports of such a recording say that it slowed the frames.
+- While it reads the timeline as it records, `record` reads sooner from an
+  app that writes events faster than its buffer holds for a second.
+- The timeline views no longer pair a begin with the end of a later slice
+  when the events between them were lost.
 - `record --run <command>` drives the app with a shell command for the
   length of the recording, and `--repeat` records it several times over and
   reports the spread between runs. `compare` takes such a directory of runs

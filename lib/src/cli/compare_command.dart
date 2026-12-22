@@ -185,7 +185,12 @@ final class CompareCommand extends EvidenceCommand {
               '(${(statuses.toList()..sort()).join(', ')}). A device that '
               'limits its own speed renders slower whatever the code, so '
               'record both sides again on a cool device.',
-        if ({for (final r in recordings) r.timelineReads > 0}.length > 1)
+        if (recordings.any((r) => r.widgetTracing))
+          'Some of these recordings were made with --trace-widgets. The '
+              'tracing takes the UI thread time that depends on how many '
+              'widgets a frame touches, so compare recordings made '
+              'without it.'
+        else if ({for (final r in recordings) r.timelineReads > 0}.length > 1)
           'Some recordings were made with --timeline-chunks and some '
               'without. Reading the timeline costs the app about a frame '
               'each time, so record both sides the same way.',

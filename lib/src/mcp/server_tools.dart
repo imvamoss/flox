@@ -10,7 +10,7 @@ flox measures the performance of a Flutter app running in profile mode on a devi
 
 Every tool returns one JSON envelope. Read `ok` first. When it is true, `metrics` and `rows` hold the answer, `rows_truncated` says that more rows exist than were listed, `complete` is false when part of the data was lost, and `limitations` says what the numbers do not mean. When it is false, `error` has a code, a message and a remediation.
 
-The usual order: `doctor` checks the setup; `launch` builds and runs the app and reports a `uri_file`; `record` captures frames, CPU samples and the timeline while the app is used, and reports the frames; `report` reads a recording again through another view (cpu-packages, cpu-top, cpu-callers, slices); `compare` says whether a change made a difference larger than the variation between runs; `memory` shows which classes hold the heap and what grew since an earlier snapshot; `startup` measures time to first frame.
+The usual order: `doctor` checks the setup; `launch` builds and runs the app and reports a `uri_file`; `record` captures frames, CPU samples and the timeline while the app is used, and reports the frames; `report` reads a recording again through another view (cpu-packages, cpu-top, cpu-callers, slices, widgets); `compare` says whether a change made a difference larger than the variation between runs; `memory` shows which classes hold the heap and what grew since an earlier snapshot; `startup` measures time to first frame.
 
 Tools take the options of the command line with `-` written as `_`. Call `guide` once before diagnosing: it explains how to read each view and what to do next.''';
 

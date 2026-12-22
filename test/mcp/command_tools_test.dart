@@ -111,6 +111,7 @@ void main() {
         'cpu-top',
         'cpu-callers',
         'slices',
+        'widgets',
         'device',
       ],
       'default': 'frames',

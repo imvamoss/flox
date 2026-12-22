@@ -46,6 +46,57 @@ void main() {
       );
     });
 
+    test('an end closes the begin of its name', () {
+      // The end of "lost" never arrived.
+      final slices = parseSlices([
+        _event('B', 'outer', 100),
+        _event('B', 'lost', 200),
+        _event('E', 'outer', 500),
+        _event('E', 'unbegun', 600),
+      ]);
+
+      expect(slices.map((s) => '${s.name} ${s.startUs}-${s.endUs}'), [
+        'outer 100-500',
+      ]);
+    });
+
+    test('drops the slices open across a gap', () {
+      final slices = parseSlices(
+        [
+          _event('B', 'outer', 100),
+          _event('B', 'inner', 200),
+          _event('E', 'inner', 300),
+          // Events were lost from 1000 on; what follows is another frame.
+          _event('B', 'outer', 5000),
+          _event('E', 'outer', 5400),
+        ],
+        gapsUs: [1000],
+      );
+
+      expect(slices.map((s) => '${s.name} ${s.startUs}-${s.endUs}'), [
+        'inner 200-300',
+        'outer 5000-5400',
+      ]);
+    });
+
+    test('says which slice each one began inside', () {
+      final slices = parseSlices(_events);
+      final byId = {for (final slice in slices) slice.id: slice};
+
+      expect(
+        {
+          for (final slice in slices)
+            '${slice.name} ${slice.startUs}': byId[slice.parent]?.name,
+        },
+        {
+          'BUILD 1200': 'Frame',
+          'BUILD 1750': 'Frame',
+          'Frame 1100': null,
+          'Draw 2200': null,
+        },
+      );
+    });
+
     test('keeps the order of events that share a timestamp', () {
       // Sorted by timestamp alone, the second pair could be read as an end
       // before its begin. Enough events to make an unstable sort reorder.

@@ -13,6 +13,7 @@ import '../frames/runs_report.dart';
 import '../recording/recording.dart';
 import '../scenario.dart';
 import '../vm/app_connection.dart';
+import '../window.dart';
 import 'doctor_command.dart';
 import 'evidence_command.dart';
 import 'options.dart';
@@ -96,13 +97,41 @@ final class RecordCommand extends EvidenceCommand {
           'slices view covers a recording longer than the few seconds the '
           'app keeps. Each read costs the app about one slow frame.',
     );
+    argParser.addFlag(
+      'trace-widgets',
+      negatable: false,
+      help:
+          'Have the app name in its timeline every widget it builds and '
+          'every render object it lays out or paints, for `report --view '
+          'widgets`. Reads the timeline as --timeline-chunks does. The '
+          'tracing slows the frames it records, so use it to find the '
+          'widget, not to measure.',
+    );
     addTopOption(argParser);
   }
 
-  /// How often the timeline is read while recording. The app's buffer
-  /// holds about 32,000 events, three seconds of a busy 120 Hz screen; a
-  /// second between reads leaves room for the read itself.
+  /// How often the timeline is read while recording, at most. The app's
+  /// buffer holds about 32,000 events, three seconds of a busy 120 Hz
+  /// screen; a second between reads leaves room for the read itself.
   final Duration _timelineInterval;
+
+  /// The events one read should find: half of what the app's buffer holds,
+  /// so that the read itself can take as long again.
+  static const _eventsPerRead = 16000;
+
+  /// How long to wait for the next read after one that found [events] in
+  /// [spanUs]: until the app has written [_eventsPerRead] more, but no
+  /// longer than [_timelineInterval] and no shorter than a tenth of it.
+  Duration _nextTimelineRead(int events, int spanUs) {
+    if (events == 0 || spanUs <= 0) return _timelineInterval;
+    final waitUs = spanUs * _eventsPerRead ~/ events;
+    return Duration(
+      microseconds: waitUs.clamp(
+        _timelineInterval.inMicroseconds ~/ 10,
+        _timelineInterval.inMicroseconds,
+      ),
+    );
+  }
 
   /// Frame timings reach the VM Service in batches; wait this long for the
   /// last batch after the recording window closes.
@@ -153,6 +182,16 @@ final class RecordCommand extends EvidenceCommand {
         );
       }
       final refreshRateHz = await app.displayRefreshRate();
+      final traceWidgets = argResults!.flag('trace-widgets');
+      if (traceWidgets && !await app.traceWidgets()) {
+        throw const Failure(
+          FailureCode.unavailableCapability,
+          'The app did not switch widget tracing on.',
+          remediation:
+              'Record without --trace-widgets. The slices view still shows '
+              'the build, layout and paint time of each frame.',
+        );
+      }
 
       DeviceChannel? device;
       String? deviceUnavailable;
@@ -177,6 +216,7 @@ final class RecordCommand extends EvidenceCommand {
         duration: duration,
         command: command,
         refreshRateHz: refreshRateHz,
+        traceWidgets: traceWidgets,
         createdAt: _now(),
         top: top,
       );
@@ -254,6 +294,7 @@ final class RecordCommand extends EvidenceCommand {
     required Duration duration,
     required String? command,
     required double? refreshRateHz,
+    required bool traceWidgets,
     required DateTime createdAt,
     required int top,
   }) async {
@@ -284,22 +325,37 @@ final class RecordCommand extends EvidenceCommand {
     // pieces while recording keeps what a longer recording would lose.
     List<Map<String, Object?>>? timeline = [];
     var timelineReadUs = clockStartUs;
-    var timelineReads = 0;
-    if (argResults!.flag('timeline-chunks') && clockStartUs != null) {
+    final timelineReadSpans = <Window>[];
+    // With every widget traced, a large app fills the buffer in well
+    // under a second: read early, then as often as the app writes.
+    final chunks = argResults!.flag('timeline-chunks') || traceWidgets;
+    if (chunks && clockStartUs != null) {
+      var interval = traceWidgets ? _timelineInterval ~/ 4 : _timelineInterval;
       // No read starts too close to the end to finish before it.
       while (timeline != null &&
-          duration - stopwatch.elapsed > _timelineInterval * 1.3) {
-        if (await _endsWithin(window.closed, _timelineInterval)) break;
+          duration - stopwatch.elapsed > interval * 1.3) {
+        if (await _endsWithin(window.closed, interval)) break;
         final nowUs = await app.clockMicros();
         if (nowUs == null) break;
+        final read = Stopwatch()..start();
         final events = await app.timelineEvents(
           startUs: timelineReadUs!,
           endUs: nowUs,
           keepRecording: true,
         );
+        // The app stops while it writes its answer.
+        timelineReadSpans.add(
+          Window(
+            nowUs - clockStartUs,
+            nowUs - clockStartUs + read.elapsedMicroseconds,
+          ),
+        );
         timeline = events == null ? null : (timeline..addAll(events));
+        interval = _nextTimelineRead(
+          events?.length ?? 0,
+          nowUs - timelineReadUs,
+        );
         timelineReadUs = nowUs;
-        timelineReads++;
       }
     }
     await window.closed;
@@ -363,6 +419,7 @@ final class RecordCommand extends EvidenceCommand {
         if (capture != null) 'thermal_status': capture.thermalStatus,
         if (deviceUnavailable != null) 'device_unavailable': deviceUnavailable,
         if (app.startedCpuProfiler) 'cpu_profiler_started': true,
+        if (traceWidgets) 'widget_tracing': true,
         if (scenario != null)
           'scenario': {
             'command': command,
@@ -375,7 +432,8 @@ final class RecordCommand extends EvidenceCommand {
       recordedDurationUs: stopwatch.elapsedMicroseconds,
       refreshRateHz: refreshRateHz,
       clockStartUs: clockStartUs,
-      timelineReads: timelineReads,
+      timelineReads: timelineReadSpans.length,
+      timelineReadSpans: timelineReadSpans,
     );
     final framesFile = recording.write(
       into,
@@ -392,9 +450,10 @@ final class RecordCommand extends EvidenceCommand {
         frames: frames,
         refreshRateHz: refreshRateHz,
         clockStartUs: clockStartUs,
-        timelineReads: timelineReads,
+        timelineReads: timelineReadSpans.length,
         scenarioCutShort: recording.scenarioCutShort,
         cpuProfilerStarted: recording.cpuProfilerStarted,
+        widgetTracing: recording.widgetTracing,
         device: capture,
         deviceUnavailable: recording.deviceUnavailable,
         top: top,

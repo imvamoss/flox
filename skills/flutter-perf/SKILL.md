@@ -108,10 +108,22 @@ small buffers and overwrites the oldest, so a long recording holds only its
 last part. The timeline holds about 400 frames: under four seconds when the
 app renders at 120 frames a second. Frame timings are never lost this way.
 
-`record --timeline-chunks` reads the timeline every second, so the slices
-view covers the whole of a longer recording. Each read holds the app up for
-about a frame. Use it for a recording you will read with `slices`, not for
+`record --timeline-chunks` reads the timeline every second or sooner, so the
+slices view covers the whole of a longer recording. Each read holds the app up
+for about a frame. Use it for a recording you will read with `slices`, not for
 the recordings of a `compare`; if you must, use it on both sides.
+
+`record --trace-widgets` has the app name every widget it builds and every
+render object it lays out or paints, for the `widgets` view. It slows the UI
+thread, so make it a separate recording: never the first one, never the
+baseline or candidate of a `compare`, and never the one you quote frame
+timings from. Make it when an ordinary recording has shown one of these:
+
+- build is over budget and the CPU views point into framework code, with no
+  function of the app standing out (step 4a);
+- raster is over budget, and you need to know what is drawn again in each
+  frame (step 4b);
+- the app renders frames while nobody touches it (step 4c).
 
 A recording directory holds `frames.json`, `cpu.json` and `timeline.json`.
 The views below are the supported way to read them, but you may read the
@@ -155,6 +167,7 @@ frame counter, which started with the app, not with the recording.
 | Raster over budget | The scene is expensive to draw | Step 4b |
 | Neither, but `display.late_frames` is high | Frames fit each half of the budget and still miss refreshes | Treat build and raster p90 together as the cost; step 4a for the larger half |
 | Neither, and few late frames | These frames are not the problem | Ask what the user sees; consider startup (below) |
+| Many frames though nobody touched the app | Something keeps the app drawing | Step 4c |
 | Neither, on iOS, where late frames are not counted | Unknown from the numbers alone | Ask whether the stutter is visible; if so, treat build and raster p90 together as the cost |
 
 ```console
@@ -203,6 +216,31 @@ flox report --view slices <directory>
   frame holds only a few dozen samples, so trust its top function and not
   much more.
 
+When the time is in framework code and no app function stands out, find the
+widget instead. Record the same interaction once more with tracing on:
+
+```console
+flox record --trace-widgets --duration 5s --out <another directory>
+flox report --view widgets <another directory>
+```
+
+- Each row is a widget class in the `build` phase, or a render object class
+  in `layout` or `paint`, ranked by `self_us`: the time spent in it, without
+  what it contains. A widget of the app with a large `self_us` has a slow
+  `build` method. A framework class with a large one is paying for what the
+  app handed it: `RenderParagraph` for text, `RenderFlex` for rows and
+  columns, `RenderCustomPaint` for a painter.
+- `count` against `frames` says how often it ran in a frame. A widget built
+  in every frame while nothing on it changes is rebuilt needlessly; look for
+  the `setState`, animation or listener above it.
+- `total_us` includes everything inside, so it ranks subtrees: the row of
+  the app's own widget with the largest `total_us` is the part of the screen
+  to open first.
+- A name is a class, not a place in the code. Search the screen's code for
+  where that class is used.
+- The tracing slows the frames it records. Rank with this view, and take
+  frame timings and comparisons from recordings made without it.
+
 Rows like `[Native] .../libflutter.so+0x4c428c` are engine code without
 symbols. Ignore them when looking for app code.
 
@@ -227,6 +265,36 @@ screen's code are blurs and other image filters, `saveLayer` (from
 `Opacity`, `ShaderMask`, clips with anti-aliasing), large or unscaled
 images, and many overlapping translucent layers. Treat these as hypotheses
 and test each with a change and a comparison.
+
+To narrow down where to look, record the interaction once more with
+`--trace-widgets` and read the `paint` rows of the `widgets` view. It does
+not time the drawing: a widget only records what to draw on the UI thread.
+It does say what was painted again, and how often:
+
+- Divide `count` by `frames`. Dozens of boxes, paddings and paragraphs
+  painted in every frame mean a large part of the screen is drawn again
+  each time, and the raster thread pays for all of it.
+- A render object that belongs to something small, such as an animation or
+  a progress indicator, painted in every frame next to those, is the likely
+  reason: without a `RepaintBoundary` around it, what shares its layer is
+  painted with it. That is a hypothesis; test it with a comparison.
+
+### 4c. Frames on a screen nobody touches
+
+An app at rest renders nothing. When a recording made without touching the
+app has a `frame_count` far from zero, something keeps it drawing, and the
+battery and the device's temperature pay for it. Record a few seconds
+without `--run` and with `--trace-widgets`:
+
+```console
+flox record --trace-widgets --duration 3s --out <another directory>
+flox report --view widgets <another directory>
+```
+
+The rows whose `frames` equals `frames_traced` name what runs in every
+frame: in the `build` phase, the widget that an animation, a ticker or a
+repeated `setState` rebuilds; in the `paint` phase, everything drawn again
+with it. Find those classes in the screen's code.
 
 ### When CPU or timeline data is incomplete
 

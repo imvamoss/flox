@@ -8,6 +8,7 @@ import '../frames/frame_report.dart';
 import '../output/envelope.dart';
 import '../recording/recording.dart';
 import '../timeline/slice_report.dart';
+import '../timeline/widget_report.dart';
 import '../window.dart';
 import 'evidence_command.dart';
 import 'options.dart';
@@ -26,6 +27,9 @@ final class ReportCommand extends EvidenceCommand {
           'cpu-top': 'Sampled functions, ranked by CPU time.',
           'cpu-callers': 'Direct callers of --function.',
           'slices': 'Timeline slices, totalled by thread and name.',
+          'widgets':
+              'Widgets built and render objects laid out and painted, '
+              'by their own time; needs record --trace-widgets.',
           'device':
               'What the device saw: frames shown late, thermal status, '
               'CPU time of each thread.',
@@ -35,7 +39,7 @@ final class ReportCommand extends EvidenceCommand {
       ..addOption(
         'window',
         help:
-            'Limit a CPU or slice view to <start>,<end>, in microseconds '
+            'Limit a CPU, slice or widget view to <start>,<end>, in microseconds '
             'from the start of the recording (the origin of offset_us).',
       )
       ..addOption(
@@ -64,6 +68,7 @@ final class ReportCommand extends EvidenceCommand {
     'cpu-top': {'window', 'package', 'sort'},
     'cpu-callers': {'window', 'function'},
     'slices': {'window'},
+    'widgets': {'window'},
     'device': <String>{},
   };
 
@@ -124,6 +129,7 @@ final class ReportCommand extends EvidenceCommand {
         timelineReads: recording.timelineReads,
         scenarioCutShort: recording.scenarioCutShort,
         cpuProfilerStarted: recording.cpuProfilerStarted,
+        widgetTracing: recording.widgetTracing,
         device: device?.$1,
         deviceUnavailable: recording.deviceUnavailable,
         top: top,
@@ -189,6 +195,27 @@ final class ReportCommand extends EvidenceCommand {
           top: top,
           window: window,
           inputs: [cpuFile],
+          provenance: provenance,
+        );
+      case 'widgets':
+        if (!recording.widgetTracing) {
+          throw const Failure(
+            FailureCode.missingOrChangedInput,
+            'This recording was made without widget tracing, so its '
+            'timeline names no widget.',
+            remediation: 'Record again with --trace-widgets.',
+          );
+        }
+        final (events, timelineFile) = saved.timeline();
+        final (frames, _) = saved.frames();
+        return widgetReport(
+          events: events,
+          clockStartUs: clockStartUs,
+          top: top,
+          window: window,
+          frames: frames,
+          timelineReadSpans: recording.timelineReadSpans,
+          inputs: [timelineFile],
           provenance: provenance,
         );
       default:

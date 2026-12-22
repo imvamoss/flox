@@ -21,6 +21,7 @@ Evidence frameReport({
   int timelineReads = 0,
   bool scenarioCutShort = false,
   bool cpuProfilerStarted = false,
+  bool widgetTracing = false,
   DeviceCapture? device,
   String? deviceUnavailable,
   List<InputRef> inputs = const [],
@@ -93,11 +94,18 @@ Evidence frameReport({
             'status, thread times) were not read: $deviceUnavailable.',
       'Flutter renders a frame only when something changes, so time the app '
           'spent idle is not represented.',
-      if (timelineReads > 0)
+      if (timelineReads > 0 && !widgetTracing)
         'The timeline was read $timelineReads times during this recording '
             '(--timeline-chunks). Each read holds the app up for about a '
             'frame, so these timings are slightly worse than the app left '
             'alone.',
+      if (widgetTracing)
+        'Widget tracing was on (--trace-widgets): the app wrote every '
+            'build, layout and paint to its timeline, which takes it time '
+            'on the UI thread, and the timeline was read $timelineReads '
+            'times, each read stopping the app for tens of milliseconds. '
+            'These timings are for finding the widget, not for judging the '
+            'app; measure without it.',
       if (cpuProfilerStarted)
         'The app\'s CPU profiler was off, as it is in an app that '
             '`flutter run` did not start. It was switched on for this '

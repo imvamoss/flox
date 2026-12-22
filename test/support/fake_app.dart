@@ -24,6 +24,15 @@ final class FakeApp implements AppConnection {
   @override
   final bool startedCpuProfiler;
 
+  /// What [traceWidgets] answers.
+  bool tracesWidgets = true;
+
+  @override
+  Future<bool> traceWidgets() async {
+    calls.add('traceWidgets');
+    return tracesWidgets;
+  }
+
   /// Null unless a test wants the device asked about the app.
   @override
   final int? pid;

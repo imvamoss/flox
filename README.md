@@ -91,6 +91,7 @@ questions:
 | `cpu-top` | Sampled functions ranked by CPU time, with file and line | `--package`, `--sort`, `--window` |
 | `cpu-callers` | Direct callers of one function | `--function`, `--window` |
 | `slices` | Timeline slices (build, layout, paint, raster) totalled by thread | `--window` |
+| `widgets` | Widgets built and render objects laid out and painted, ranked by their own time; needs `record --trace-widgets` | `--window` |
 
 `--window <start>,<end>` limits a view to part of the recording, in
 microseconds from its start. To look inside one janky frame, pass its
@@ -108,8 +109,9 @@ timings do not go through those buffers and are always whole.
 - **Timeline events.** The buffer holds about 400 frames' worth: under four
   seconds for an app rendering at 120 frames a second, longer when frames
   are fewer. Record a short span when you need the `slices` view, or pass
-  `--timeline-chunks` to `record`: it then reads the timeline every second
-  and keeps all of it. Each read holds the app up for about a frame (on a
+  `--timeline-chunks` to `record`: it then reads the timeline every second,
+  or sooner when the app writes events faster than that, and keeps all of
+  it. Each read holds the app up for about a frame (on a
   Pixel 8, a smooth 120 Hz list went from 0.2–0.8% janky frames to
   1.0–1.3%), so it is off by default, and a recording made with it says so
   in its frame report. Do not mix the two kinds in one `compare`.
@@ -119,6 +121,33 @@ When frames were rendered before that point, the view sets `complete` to
 false and says so in `limitations`: it then describes only the recording
 from `covered_from_us` on. The slices view also counts the frames that left
 no events anywhere in the recording (`frames_without_events`).
+
+The `slices` view says how long each frame spent building, laying out and
+painting, but not which widget took the time. `record --trace-widgets` has
+the framework name each widget it builds and each render object it lays out
+or paints in the timeline, and `report --view widgets` totals them by class
+and phase:
+
+```console
+flox record --trace-widgets --duration 5s
+flox report --view widgets <directory>
+```
+
+Each row has the time spent in the widget itself (`self_us`), with what it
+contains (`total_us`), how often it ran and in how many frames. A name is a
+class, so every `ListTile` on the screen is one row. Use it to find the
+widget and not to measure: the tracing itself takes time on the UI thread.
+On a Pixel 8, the example's build-jank screen went from a median build of
+1.4 ms to 2.1 ms and from 18.0% janky frames to 19.3% over six scripted runs
+each; an app with more widgets on screen pays more. A recording made this
+way says so in every report, and `compare` warns when it is given one.
+`record` switches the tracing off again when it ends.
+
+A traced app fills its timeline buffer several times a second, so `record`
+reads the timeline as it goes, as often as the app writes. The app stops for
+tens of milliseconds to answer each read, in the middle of whatever it was
+doing; the view leaves out the slices that were open at those moments
+(`slices_during_timeline_reads`) instead of charging the stop to a widget.
 
 `startup` launches the app several times with Flutter's startup tracing and
 reports the time to the first frame for each run, with the minimum, median
