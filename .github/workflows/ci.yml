@@ -17,6 +17,14 @@ jobs:
       matrix:
         # The Dart SDKs bundled with the Flutter versions in the example job.
         sdk: ["3.7.2", "3.10.7"]
+        include:
+          # One SDK also measures coverage, so its tests still run once.
+          - sdk: "3.10.7"
+            coverage: true
+    permissions:
+      contents: read
+      # Lets the Codecov upload prove which repository it comes from.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: dart-lang/setup-dart@v1
@@ -27,6 +35,16 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed bin lib test tool
       - run: dart analyze --fatal-infos
       - run: dart test
+        if: ${{ !matrix.coverage }}
+      - run: dart run coverage:test_with_coverage
+        if: ${{ matrix.coverage }}
+      - uses: codecov/codecov-action@v5
+        if: ${{ matrix.coverage }}
+        with:
+          files: coverage/lcov.info
+          disable_search: true
+          # A pull request from a fork gets no identity token.
+          use_oidc: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
 
   example:
     name: Example (Flutter ${{ matrix.flutter }})
