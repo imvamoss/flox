@@ -53,8 +53,15 @@ final class _Xcode {
   /// does not, or none. A session that saves once they run out.
   final starts = <_Session?>[];
 
-  /// How many of the next exports come back as a table without rows.
-  var emptyExports = 0;
+  /// How many of the next exports of a table come back without rows.
+  final emptyExports = <String, int>{};
+
+  /// How many of the next exports of a table end in a crash of xctrace.
+  final crashedExports = <String, int>{};
+
+  /// How many exports were running as each one started, itself counted.
+  final exportsAtOnce = <int>[];
+  var _exporting = 0;
 
   final calls = <String>[];
   final exports = <String>[];
@@ -79,17 +86,25 @@ final class _Xcode {
           index < recordExitCodes.length ? recordExitCodes[index] : 0,
         );
       case ['xctrace', 'export', ...]:
-        final schema = RegExp(r'schema="([^"]+)"').firstMatch(arguments.last);
-        exports.add(schema?[1] ?? '');
-        if (emptyExports > 0) {
-          emptyExports--;
+        final schema =
+            RegExp(r'schema="([^"]+)"').firstMatch(arguments.last)?[1] ?? '';
+        exports.add(schema);
+        final crashes = (crashedExports[schema] ?? 0) > 0;
+        final empty = !crashes && (emptyExports[schema] ?? 0) > 0;
+        if (crashes) crashedExports[schema] = crashedExports[schema]! - 1;
+        if (empty) emptyExports[schema] = emptyExports[schema]! - 1;
+        exportsAtOnce.add(++_exporting);
+        await Future<void>.delayed(Duration.zero);
+        _exporting--;
+        if (crashes) return result('', -11);
+        if (empty) {
           return result(
-            '<trace-query-result><node><schema name="${schema?[1]}"><col>'
+            '<trace-query-result><node><schema name="$schema"><col>'
             '<mnemonic>start</mnemonic></col></schema></node>'
             '</trace-query-result>',
           );
         }
-        final file = File('test/fixtures/ios/${schema?[1]}.xml');
+        final file = File('test/fixtures/ios/$schema.xml');
         return file.existsSync()
             ? result(file.readAsStringSync())
             : result('', 1);
@@ -298,6 +313,8 @@ void main() {
         'core-animation-fps-estimate',
         'sysmon-process',
       ]);
+      // Each export spends over a second opening the trace.
+      expect(xcode.exportsAtOnce, [1, 2, 3]);
       expect(
         directory.existsSync(),
         isFalse,
@@ -306,7 +323,8 @@ void main() {
     });
 
     test('asks once more for a table that comes back empty', () async {
-      final xcode = _Xcode()..emptyExports = 1;
+      const thermal = 'device-thermal-state-intervals';
+      final xcode = _Xcode()..emptyExports[thermal] = 1;
       final device = await xcode.connect();
 
       await device.begin();
@@ -314,20 +332,56 @@ void main() {
 
       expect(capture.thermalStatus, 0);
       expect(xcode.exports, [
-        'device-thermal-state-intervals',
-        'device-thermal-state-intervals',
+        thermal,
         'core-animation-fps-estimate',
         'sysmon-process',
+        thermal,
       ]);
 
       // Twice empty is empty: the trace holds no thermal state.
-      final without = _Xcode()..emptyExports = 2;
+      final without = _Xcode()..emptyExports[thermal] = 2;
       final other = await without.connect();
       await other.begin();
       final rest = await other.end();
       expect(rest.thermalStatus, isNull);
       expect(rest.displayRate, hasLength(7));
       expect(without.exports, hasLength(4));
+    });
+
+    test('asks again, one at a time, for tables xctrace crashed on', () async {
+      final xcode =
+          _Xcode()
+            ..crashedExports['core-animation-fps-estimate'] = 1
+            ..crashedExports['sysmon-process'] = 1;
+      final device = await xcode.connect();
+
+      await device.begin();
+      final capture = await device.end();
+
+      expect(capture.displayRate, hasLength(7));
+      expect(capture.processCpuUs, 1950588);
+      expect(xcode.exports.sublist(3), [
+        'core-animation-fps-estimate',
+        'sysmon-process',
+      ]);
+      expect(xcode.exportsAtOnce, [1, 2, 3, 1, 1]);
+
+      // It may crash twice running, as it has been seen to.
+      final twice = _Xcode()..crashedExports['sysmon-process'] = 2;
+      final second = await twice.connect();
+      await second.begin();
+      expect((await second.end()).processCpuUs, 1950588);
+      expect(twice.exports, hasLength(5));
+
+      // A third crash leaves that table out and keeps the others.
+      final thrice = _Xcode()..crashedExports['sysmon-process'] = 3;
+      final third = await thrice.connect();
+      await third.begin();
+      final rest = await third.end();
+      expect(rest.processCpuUs, isNull);
+      expect(rest.displayRate, hasLength(7));
+      expect(rest.thermalStatus, 0);
+      expect(thrice.exports, hasLength(5));
     });
 
     test('tries once more when the trace does not start', () async {

@@ -2,8 +2,9 @@ name: flox
 description: >-
   Bounded runtime performance evidence for Flutter apps, built for coding
   agents: frame timings, CPU hotspots and startup, as small typed JSON.
-version: 0.1.0-dev
-publish_to: none # Until the first release; then add `repository:`.
+version: 0.1.0
+repository: https://github.com/imvamoss/flox
+publish_to: none # Remove to publish to pub.dev.
 
 environment:
   sdk: ^3.7.0

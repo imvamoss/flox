@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 - `doctor` checks the Flutter tool, the connected devices and the running app.
 - `launch` runs the app in profile mode and publishes its VM Service URI.

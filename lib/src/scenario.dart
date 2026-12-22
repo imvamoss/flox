@@ -46,11 +46,17 @@ Future<ScenarioResult> runScenario(String command, Future<void> stop) async {
         }
       }),
   ];
+  // Asked for now: a stream that has already ended when it is asked never
+  // answers, and a command's output usually ends before its exit is known.
+  final drained = Future.wait([
+    for (final stream in streams) stream.asFuture<void>(),
+  ]).then((_) {}, onError: (Object _) {});
 
   final exitCode = await Future.any<int?>([
     process.exitCode,
     stop.then((_) => null),
   ]);
+  final elapsed = watch.elapsed;
   if (exitCode == null) {
     // Stopping the shell alone would leave the command it is running.
     if (!Platform.isWindows) {
@@ -64,16 +70,14 @@ Future<ScenarioResult> runScenario(String command, Future<void> stop) async {
   } else {
     // Whatever the command left running keeps the pipes open; do not wait
     // for it.
-    await Future.wait([
-      for (final stream in streams) stream.asFuture<void>(),
-    ]).timeout(const Duration(seconds: 1), onTimeout: () => const []);
+    await drained.timeout(const Duration(seconds: 1), onTimeout: () {});
   }
   for (final stream in streams) {
     unawaited(stream.cancel());
   }
   return ScenarioResult(
     exitCode: exitCode,
-    elapsed: watch.elapsed,
+    elapsed: elapsed,
     output: output.trim(),
   );
 }

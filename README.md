@@ -264,7 +264,7 @@ Display instrument does time every frame shown, but `xctrace` crashed at the
 end of more than half the recordings made with it and left a trace that
 cannot be read (Xcode 26.2 against iOS 27.4).
 
-The trace costs about ten seconds on top of each recording. It did not
+The trace costs about seven seconds on top of each recording. It did not
 change what is measured: four recordings with it against four without
 showed no clear change in any frame metric. `--device <UDID>` names the
 device when several are connected.

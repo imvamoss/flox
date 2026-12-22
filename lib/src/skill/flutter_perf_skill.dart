@@ -98,7 +98,7 @@ rather than guessing them.
 If you cannot drive the device yourself, ask the user to do the interaction:
 run `flox record --duration 10s` and tell them to begin when it prints
 `Recording for` on standard error. That is the usual way on iOS, which has
-no command like `adb shell input`. On iOS a recording also takes about ten
+no command like `adb shell input`. On iOS a recording also takes about seven
 seconds longer than its window, while Xcode saves and reads its trace.
 
 Record 5 to 10 seconds. The app keeps CPU samples and timeline events in

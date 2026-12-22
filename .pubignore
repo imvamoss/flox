@@ -1,0 +1,15 @@
+# Pub reads this file in place of .gitignore, so it repeats it.
+.dart_tool/
+build/
+coverage/
+pubspec.lock
+.idea/
+*.iml
+.DS_Store
+CLAUDE.md
+CLAUDE.local.md
+
+# The example's platform projects: `flutter create .` makes them again, and
+# an iOS project that has been run holds its developer's signing team.
+example/android/
+example/ios/

@@ -146,11 +146,11 @@ final class IosDevice implements DeviceChannel {
     try {
       final saved = await _session?.stop() ?? false;
       if (!saved) return const DeviceCapture(source: 'xctrace');
-      // One after the other: asked for two at once, xctrace now and then
-      // answers one of them with an empty table.
-      final thermal = await _table('device-thermal-state-intervals');
-      final rate = await _table('core-animation-fps-estimate');
-      final samples = await _table('sysmon-process');
+      final [thermal, rate, samples] = await _tables(const [
+        'device-thermal-state-intervals',
+        'core-animation-fps-estimate',
+        'sysmon-process',
+      ]);
       final states =
           thermal == null
               ? const <ThermalState>[]
@@ -192,7 +192,7 @@ final class IosDevice implements DeviceChannel {
         '3s',
       ]);
       if (recorded == null) return null;
-      final samples = await _table('sysmon-process');
+      final [samples] = await _tables(const ['sysmon-process']);
       return samples == null
           ? null
           : parseProcessSamples(samples, _pid)?.memory;
@@ -201,11 +201,21 @@ final class IosDevice implements DeviceChannel {
     }
   }
 
-  /// The table of the trace with this [schema], asked for once more when
-  /// it comes back without rows.
-  Future<XctraceTable?> _table(String schema) async {
-    final table = await _export(schema);
-    return table == null || table.rows.isEmpty ? await _export(schema) : table;
+  /// The tables of the trace with these [schemas], read at the same time:
+  /// an export spends most of its time opening the trace. Now and then
+  /// xctrace crashes on an export, alone or beside others, so a table that
+  /// did not come is asked for again, twice at most. One that came without
+  /// rows is asked for once more.
+  Future<List<XctraceTable?>> _tables(List<String> schemas) async {
+    final tables = await Future.wait(schemas.map(_export));
+    for (var again = 1; again <= 2; again++) {
+      for (final (index, table) in tables.indexed) {
+        if (table == null || (again == 1 && table.rows.isEmpty)) {
+          tables[index] = await _export(schemas[index]);
+        }
+      }
+    }
+    return tables;
   }
 
   Future<XctraceTable?> _export(String schema) async {

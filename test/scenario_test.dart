@@ -16,6 +16,26 @@ void main() {
     expect(result.output.split('\n'), unorderedEquals(['out', 'err']));
   });
 
+  test(
+    'returns when the command exits, and counts its time to there',
+    () async {
+      final watch = Stopwatch()..start();
+
+      final result = await runScenario('echo done', never);
+
+      // Waiting for output that had already ended used to cost a second.
+      expect(watch.elapsed, lessThan(const Duration(milliseconds: 800)));
+      expect(result.elapsed, lessThan(const Duration(milliseconds: 800)));
+      expect(result.output, 'done');
+    },
+  );
+
+  test('counts the time of the command, not of what it left behind', () async {
+    final result = await runScenario('sleep 20 & echo started', never);
+
+    expect(result.elapsed, lessThan(const Duration(milliseconds: 800)));
+  });
+
   test('keeps only the end of a long output', () async {
     final result = await runScenario(
       'i=0; while [ \$i -lt 400 ]; do echo line-\$i; i=\$((i+1)); done',
