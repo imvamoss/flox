@@ -13,6 +13,9 @@
   build and raster percentiles, frames over budget and the worst frames. It
   refuses debug builds.
 - `record` also saves the CPU samples and timeline events of the window.
+  `--no-cpu-samples` leaves the samples out, for runs that only `compare`
+  reads: the app stands still while it hands them over, for seconds in a
+  large app. A recording keeps how long that took (`cpu_samples_read_us`).
 - `report` reads a saved recording. Views: `frames`, `cpu-packages`,
   `cpu-top`, `cpu-callers` and `slices`; `--window` limits the CPU and slice
   views to a time span.

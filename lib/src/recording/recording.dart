@@ -76,6 +76,14 @@ final class Recording {
   /// recording.
   bool get cpuProfilerStarted => provenance['cpu_profiler_started'] == true;
 
+  /// Whether the CPU samples were left out on request
+  /// (`record --no-cpu-samples`).
+  bool get cpuSamplesLeftOut => provenance['cpu_samples'] == false;
+
+  /// How long the app took to hand over its CPU samples, when they were
+  /// read. Its UI thread stands still for part of that.
+  int? get cpuSamplesReadUs => provenance['cpu_samples_read_us'] as int?;
+
   /// Whether the app traced every widget it built and every render object
   /// it laid out or painted (`record --trace-widgets`).
   bool get widgetTracing => provenance['widget_tracing'] == true;
@@ -239,8 +247,11 @@ final class SavedRecording {
         FailureCode.missingOrChangedInput,
         'This recording has no ${role.label}.',
         remediation:
-            'Record again. `flox record` saves ${role.label} when the '
-            'app and its device provide them.',
+            role == ArtifactRole.cpu && metadata.cpuSamplesLeftOut
+                ? 'It was recorded with --no-cpu-samples. Record again '
+                    'without that option.'
+                : 'Record again. `flox record` saves ${role.label} when '
+                    'the app and its device provide them.',
       );
     }
     final file = File(p.join(directory.path, role.file));

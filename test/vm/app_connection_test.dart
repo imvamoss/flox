@@ -370,6 +370,20 @@ void main() {
     await app.close();
   });
 
+  test('leaves the CPU profiler alone when no samples are wanted', () async {
+    final vm = await _FakeVm.start();
+    vm.profilerOff = true;
+    final app = await connect(vm);
+
+    await app.beginCapture(cpuSamples: false);
+
+    expect(app.startedCpuProfiler, isFalse);
+    expect(vm.asked, isNot(contains('setFlag')));
+    expect(vm.asked, isNot(contains('clearCpuSamples')));
+    expect(vm.asked, contains('clearVMTimeline'));
+    await app.close();
+  });
+
   test('says what it could not switch off in a lost app', () async {
     final vm = await _FakeVm.start();
     vm.profilerOff = true;

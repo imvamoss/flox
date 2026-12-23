@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
@@ -90,6 +91,15 @@ final class RecordCommand extends EvidenceCommand {
             'Xcode\'s xctrace on iOS, which adds some seconds to every '
             'recording.',
       );
+    argParser.addFlag(
+      'cpu-samples',
+      defaultsTo: true,
+      help:
+          'Also save the CPU samples, which the cpu views of `report` '
+          'read. The app stands still while it hands them over, after the '
+          'recording: for a moment, or for seconds in a large app. Runs '
+          'that only `compare` will read can go without them.',
+    );
     argParser.addFlag(
       'timeline-chunks',
       negatable: false,
@@ -218,6 +228,7 @@ final class RecordCommand extends EvidenceCommand {
         command: command,
         refreshRateHz: refreshRateHz,
         traceWidgets: traceWidgets,
+        cpuSamples: argResults!.flag('cpu-samples'),
         createdAt: _now(),
         top: top,
       );
@@ -249,6 +260,14 @@ final class RecordCommand extends EvidenceCommand {
         },
         limitations: [
           if (takes.any((take) => take.scenario!.exitCode == null)) _cutShort,
+          if (slowCpuSamplesRead(
+                takes
+                    .map((take) => take.recording.cpuSamplesReadUs ?? 0)
+                    .reduce(max),
+                eachRun: true,
+              )
+              case final note?)
+            note,
         ],
       );
     } finally {
@@ -297,6 +316,7 @@ final class RecordCommand extends EvidenceCommand {
     required String? command,
     required double? refreshRateHz,
     required bool traceWidgets,
+    required bool cpuSamples,
     required DateTime createdAt,
     required int top,
   }) async {
@@ -310,7 +330,7 @@ final class RecordCommand extends EvidenceCommand {
     try {
       await device?.begin();
       watching = device != null;
-      await app.beginCapture();
+      await app.beginCapture(cpuSamples: cpuSamples);
       final clockStartUs = await app.clockMicros();
       final stopwatch = Stopwatch()..start();
       final window = opened = _Window(duration);
@@ -415,10 +435,14 @@ final class RecordCommand extends EvidenceCommand {
         throw _scenarioFailure(command!, result: scenario);
       }
 
+      // The app lists every function it holds with its samples, and its
+      // UI thread stands still meanwhile.
+      final cpuRead = Stopwatch()..start();
       final cpu =
-          hasClock
+          hasClock && cpuSamples
               ? await app.cpuProfile(startUs: clockStartUs, endUs: clockEndUs)
               : null;
+      cpuRead.stop();
 
       // Keep the frames that began inside the recording window. More arrive
       // while waiting for the last batch.
@@ -439,6 +463,8 @@ final class RecordCommand extends EvidenceCommand {
           if (deviceUnavailable != null)
             'device_unavailable': deviceUnavailable,
           if (app.startedCpuProfiler) 'cpu_profiler_started': true,
+          if (!cpuSamples) 'cpu_samples': false,
+          if (cpu != null) 'cpu_samples_read_us': cpuRead.elapsedMicroseconds,
           if (traceWidgets) 'widget_tracing': true,
           if (scenario != null)
             'scenario': {
@@ -474,6 +500,7 @@ final class RecordCommand extends EvidenceCommand {
           timelineReads: timelineReadSpans.length,
           scenarioCutShort: recording.scenarioCutShort,
           cpuProfilerStarted: recording.cpuProfilerStarted,
+          cpuSamplesReadUs: recording.cpuSamplesReadUs,
           widgetTracing: recording.widgetTracing,
           device: capture,
           deviceUnavailable: recording.deviceUnavailable,

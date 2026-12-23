@@ -82,8 +82,8 @@ final class FakeApp implements AppConnection {
 
   /// Every capture reads [clockUs] first again.
   @override
-  Future<void> beginCapture() async {
-    calls.add('beginCapture');
+  Future<void> beginCapture({bool cpuSamples = true}) async {
+    calls.add(cpuSamples ? 'beginCapture' : 'beginCapture without CPU samples');
     _clockRead = false;
   }
 

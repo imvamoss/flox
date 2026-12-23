@@ -308,6 +308,30 @@ janky frames to 1.0–1.3%), so it is off by default, and a recording made
 with it says so in its frame report. Do not mix the two kinds in one
 `compare`.
 
+### Leaving the CPU samples out
+
+```console
+flox record --run ./scroll.sh --repeat 4 --no-cpu-samples --out before
+```
+
+Reading the CPU samples is the slow part of ending a recording. The app
+sends every function it holds with them, sampled or not: the example app
+sent 12,700 functions in 16 MB for a recording in which 760 of them had a
+sample. On a Galaxy A06 that took 1.7 seconds, and the app's UI thread stood
+still for 0.6 to 0.7 of them. The cost grows with the number of functions in
+the app, not with the length of the recording.
+
+It happens after the window has closed, so the frame metrics are not
+affected. A recording keeps how long it took
+(`provenance.cpu_samples_read_us`), and from three seconds on a limitation
+says so.
+
+`--no-cpu-samples` skips the read: the same scripted scroll then took
+6.5 seconds a recording instead of 8.2. The CPU profiler is not switched on
+either, in an app that has it off. The cpu views of `report` do not work on
+such a recording, and say why. Use it for runs that only `compare` will
+read, which looks at the frames alone.
+
 ### Which widget took the time
 
 ```console
@@ -409,6 +433,11 @@ piece of work without beginning a frame; here, the handling of a touch. A
 limitation says the same in words. Two scripted scrolls of the example's
 build-jank screen, one of them with `--trace-widgets`, gave a count of 0.
 
+A tool that reads the app holds its UI thread up too, and shows the same
+way: when another program read the CPU samples three times during a
+recording, the report had three stalls of 0.6 to 0.7 seconds in
+`DartIsolate::HandleMessage`.
+
 The stalls are only as good as the timeline:
 
 - Work the engine does not trace there is not seen, nor anything older than
@@ -431,7 +460,9 @@ flox compare --baseline before --candidate after
 ```
 
 `--baseline` and `--candidate` each take a recording or a directory of
-runs, and can be repeated.
+runs, and can be repeated. `compare` reads only the frames, so both sides
+can be recorded with
+[`--no-cpu-samples`](#leaving-the-cpu-samples-out).
 
 `compare` reports the build and raster percentiles and the janky share of
 each run, the median of each side, and a verdict for each metric:

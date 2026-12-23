@@ -558,6 +558,63 @@ void main() {
       );
     });
 
+    test('leaves the CPU samples out when asked', () async {
+      final app = FakeApp(
+        frames_: [frame(1, startUs: 2000)],
+        cpu: const CpuProfile(samplePeriodUs: 1000, functions: [], samples: []),
+      );
+
+      expect(await record(app, ['--no-cpu-samples']), 0);
+
+      // Neither read nor, in an app that has it off, switched on.
+      expect(app.calls, ['beginCapture without CPU samples', 'timelineEvents']);
+      final saved = Recording.open(Directory(p.join(temp.path, 'rec')));
+      expect(saved.has(ArtifactRole.cpu), isFalse);
+      expect(saved.metadata.provenance, containsPair('cpu_samples', false));
+      expect(saved.metadata.provenance, isNot(contains('cpu_samples_read_us')));
+      expect(
+        (envelope()['provenance'] as Map<String, Object?>)['captured'],
+        isNot(contains('cpu')),
+      );
+
+      out.clear();
+      final code = await FloxRunner(
+        out: out,
+        err: StringBuffer(),
+        commands: [ReportCommand(out)],
+      ).execute(['report', '--view=cpu-top', p.join(temp.path, 'rec')]);
+      expect(code, 66);
+      expect(envelope()['error'], {
+        'code': 'MISSING_OR_CHANGED_INPUT',
+        'message': 'This recording has no CPU samples.',
+        'remediation':
+            'It was recorded with --no-cpu-samples. Record again without '
+            'that option.',
+        'details': <String, Object?>{},
+      });
+    });
+
+    test('keeps how long the CPU samples took to read', () async {
+      final app = FakeApp(
+        frames_: [frame(1, startUs: 2000)],
+        cpu: const CpuProfile(samplePeriodUs: 1000, functions: [], samples: []),
+      );
+
+      expect(await record(app), 0);
+
+      final provenance =
+          Recording.open(
+            Directory(p.join(temp.path, 'rec')),
+          ).metadata.provenance;
+      expect(provenance['cpu_samples_read_us'], isA<int>());
+      expect(provenance, isNot(contains('cpu_samples')));
+      // Quick, so nothing is said of it.
+      expect(
+        (envelope()['limitations'] as List<Object?>).join(),
+        isNot(contains('Reading the CPU samples')),
+      );
+    });
+
     test('reads the timeline before the slower CPU samples', () async {
       // The app keeps a few seconds of timeline and goes on rendering, so
       // whatever is read second has lost that much of the window.

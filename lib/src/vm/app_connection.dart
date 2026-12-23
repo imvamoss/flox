@@ -36,8 +36,9 @@ abstract interface class AppConnection {
 
   /// Empties the VM's CPU sample and timeline buffers, so a capture has
   /// their whole capacity, and makes sure CPU samples are taken and
-  /// timeline events recorded.
-  Future<void> beginCapture();
+  /// timeline events recorded. Without [cpuSamples] the CPU profiler is
+  /// left as it is.
+  Future<void> beginCapture({bool cpuSamples = true});
 
   /// Whether [beginCapture] found the VM's CPU profiler off and switched it
   /// on. It is off in an app that `flutter run` did not start, one opened
@@ -518,8 +519,8 @@ final class VmServiceAppConnection implements AppConnection {
   }
 
   @override
-  Future<void> beginCapture() async {
-    await _startCpuProfiler();
+  Future<void> beginCapture({bool cpuSamples = true}) async {
+    if (cpuSamples) await _startCpuProfiler();
     try {
       final recorded = await _recordedStreams();
       if (!_timelineStreams.every(recorded.contains)) {
@@ -527,11 +528,13 @@ final class VmServiceAppConnection implements AppConnection {
         await _setRecordedStreams({...recorded, ..._timelineStreams}.toList());
       }
       await _ask('clearVMTimeline', _service.clearVMTimeline);
-      await _ask(
-        'clearCpuSamples',
-        () => _service.clearCpuSamples(_isolateId),
-        byApp: true,
-      );
+      if (cpuSamples) {
+        await _ask(
+          'clearCpuSamples',
+          () => _service.clearCpuSamples(_isolateId),
+          byApp: true,
+        );
+      }
     } on Failure {
       rethrow;
     } on Exception {

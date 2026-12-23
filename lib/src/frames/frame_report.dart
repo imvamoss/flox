@@ -9,6 +9,24 @@ import 'frame_timing.dart';
 /// Refresh rate assumed when the device does not report one.
 const fallbackRefreshRateHz = 60.0;
 
+/// From how long a read of the CPU samples on, the report says what it
+/// cost.
+const slowCpuSamplesReadUs = 3000000;
+
+/// What to say of a read of the CPU samples that took [readUs], or null
+/// when it was quick or never made. [eachRun] is for repeated runs, of
+/// which [readUs] is the slowest.
+String? slowCpuSamplesRead(int? readUs, {bool eachRun = false}) =>
+    readUs == null || readUs < slowCpuSamplesReadUs
+        ? null
+        : 'Reading the CPU samples took '
+            '${eachRun ? 'up to ' : ''}${(readUs / 1e6).toStringAsFixed(1)} s '
+            'after ${eachRun ? 'each run' : 'the recording'} ended, and the '
+            'app stood still for part of that: an app lists every function '
+            'it holds with them, so a large app takes long. The frame '
+            'metrics are not affected. Recordings that only `compare` will '
+            'read can go without the samples (`record --no-cpu-samples`).';
+
 /// Summarizes [frames] against the frame budget of the display.
 ///
 /// Metrics cover every frame. Rows are the janky frames, worst first, capped
@@ -25,6 +43,7 @@ Evidence frameReport({
   int timelineReads = 0,
   bool scenarioCutShort = false,
   bool cpuProfilerStarted = false,
+  int? cpuSamplesReadUs,
   bool widgetTracing = false,
   DeviceCapture? device,
   String? deviceUnavailable,
@@ -145,6 +164,7 @@ Evidence frameReport({
         'The app\'s CPU profiler was off, as it is in an app that '
             '`flutter run` did not start. It was switched on for this '
             'recording and off again after it.',
+      if (slowCpuSamplesRead(cpuSamplesReadUs) case final note?) note,
       if (scenarioCutShort)
         'The --run command was still running when the recording reached '
             '--duration, and was stopped there.',

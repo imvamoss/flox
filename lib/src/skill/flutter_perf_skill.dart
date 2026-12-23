@@ -377,6 +377,13 @@ run can be read with `report`, for example `report --view cpu-top
 before/run_2`. Record the two sides close together: a phone that has warmed
 up throttles its CPU and can be half as fast.
 
+`compare` reads only the frames. After each run the app hands over its CPU
+samples, and stands still meanwhile: a moment in a small app, seconds in a
+large one. `provenance.cpu_samples_read_us` has the time, and a limitation
+says so from three seconds on. When it does, add `--no-cpu-samples` to the
+runs of both sides. The cpu views do not work on a recording made that way,
+so take one recording with the samples for them.
+
 When a limitation says that a metric rose or fell "from run to run", the
 runs drifted: each was slower, or faster, than the one before, more steadily
 than chance orders runs. Their spread is then not noise, and a verdict of

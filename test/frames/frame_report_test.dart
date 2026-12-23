@@ -1,9 +1,44 @@
 import 'package:flox/src/frames/frame_report.dart';
+import 'package:flox/src/output/envelope.dart';
 import 'package:test/test.dart';
 
 import '../support/fake_app.dart';
 
 void main() {
+  test('says what a slow read of the CPU samples cost', () {
+    Evidence report(int? readUs) => frameReport(
+      frames: [frame(1, startUs: 2000)],
+      refreshRateHz: 60,
+      cpuSamplesReadUs: readUs,
+      top: 0,
+    );
+
+    expect(
+      report(8240000).limitations,
+      contains(
+        allOf(
+          startsWith(
+            'Reading the CPU samples took 8.2 s after the recording ended, '
+            'and the app stood still for part of that',
+          ),
+          contains('`record --no-cpu-samples`'),
+        ),
+      ),
+    );
+    for (final quick in [null, 2999999]) {
+      expect(
+        report(quick).limitations.join(),
+        isNot(contains('Reading the CPU samples')),
+      );
+    }
+    expect(
+      slowCpuSamplesRead(3000000, eachRun: true),
+      startsWith(
+        'Reading the CPU samples took up to 3.0 s after each run ended',
+      ),
+    );
+  });
+
   test('summarizes every frame and lists the janky ones worst first', () {
     final report = frameReport(
       frames: [
