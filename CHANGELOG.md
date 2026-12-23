@@ -67,12 +67,19 @@
 - Commands that take options only reject anything else instead of ignoring
   it.
 - `startup` launches the app several times and reports time to first frame.
+  A launch that takes longer than `--timeout` is stopped.
 - `compare` sets the frame metrics of candidate recordings against baseline
   recordings and says which differences exceed the variation between runs.
 - `record` announces on standard error when its window opens and closes.
+- No request to the app waits without limit: an app that exits, is
+  unplugged or is stopped by its system fails the command with a message
+  that says so, at once when the connection closes and within seconds
+  otherwise. An app whose UI thread is held up while its VM still answers
+  is told apart from one that is gone. A command always exits when it is
+  done, and a `--run` command that is stopped no longer runs its next line.
 - `setup` installs the `flutter-perf` agent skill.
 - Every command prints one JSON envelope: evidence on success, a typed failure
   otherwise. `rows_truncated` says when `--top` cut the rows; `complete` is
   false only when data was lost.
-- Example Flutter app with a smooth control screen, two janky ones and one
-  that retains memory.
+- Example Flutter app with a smooth control screen, two janky ones, one
+  that retains memory and one that blocks its UI thread.

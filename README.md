@@ -83,6 +83,33 @@ the recording and off again after it, and says so (`cpu_profiler_started`
 in the recording's provenance). On the example app that made no frame metric
 worse: six scripted runs with the profiler on against six with it off.
 
+No request to the app waits without limit. An app can stop answering in
+the middle of a recording: it exits, its device is unplugged, or Android or
+iOS stops it because it went to the background or the screen locked.
+`record` then ends with a failure that says so, saves nothing and stops the
+`--run` command, where it would otherwise report a recording without
+frames. It does not wait for the recording to end: every five seconds flox
+asks the app's VM whether it is still there. In a recording that had almost
+a minute left, the failure came within a second of the example app being
+force-stopped on a Pixel 8, and 16 seconds after it was terminated on an
+iPhone 15 Pro Max, where the service that `flutter run` puts in front of
+the app keeps the connection open. When flox had switched the
+CPU profiler or widget tracing on in an app it then lost, the failure says
+that they are still on.
+
+An app whose UI thread is held up, by a long synchronous call or a
+deadlock, is another case: its VM still answers, the app itself does not.
+flox then says that the UI thread does not answer, after 10 seconds for a
+small request and after 2 minutes for the CPU samples, the timeline or the
+heap, which a large app takes seconds to write. The example's `/blocked-ui`
+screen holds the UI thread in `sleep`: a recording started during a
+15-second block was refused after 10 seconds, and one that a 3-minute block
+outlasted failed 2 minutes after its window closed. A block that ends
+inside the recording leaves next to nothing in it. A 25-second recording
+with a 15-second block came back whole with 2 frames and 13 CPU samples,
+because Flutter draws no frame meanwhile and the VM takes no sample of a
+thread that sleeps. flox does not point out such a block yet.
+
 With `--run <command>`, `record` drives the app itself. The command, for
 instance a script of `adb shell input` gestures, starts when the recording
 window opens, and the recording ends when it exits; `--duration` is then the
@@ -172,7 +199,10 @@ doing; the view leaves out the slices that were open at those moments
 
 `startup` launches the app several times with Flutter's startup tracing and
 reports the time to the first frame for each run, with the minimum, median
-and maximum.
+and maximum. A launch that has not finished within `--timeout` (twenty
+minutes unless you pass another, an hour at most) is stopped and reported as a
+failure with the end of Flutter's output: an install prompt on the device
+blocks a launch without any error.
 
 ### Did the change help?
 
@@ -486,7 +516,7 @@ name the command by its full path and give the server a `PATH`:
 
 | Tool | Does |
 | --- | --- |
-| `doctor`, `record`, `report`, `compare`, `memory`, `startup` | The command of the same name; each option is an argument, with `-` written as `_` |
+| `doctor`, `attach`, `record`, `report`, `compare`, `memory`, `startup` | The command of the same name; each option is an argument, with `-` written as `_` |
 | `launch` | Builds and runs the app in profile mode, and returns its `uri_file` once it is up |
 | `stop_app` | Stops that app; the server also stops it on exit |
 | `guide` | Returns the skill's text |

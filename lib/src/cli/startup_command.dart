@@ -5,12 +5,13 @@ import '../flutter_tool.dart';
 import '../output/envelope.dart';
 import '../stats.dart';
 import 'evidence_command.dart';
+import 'options.dart';
 
 /// Launches the app several times and reports how long each start took.
 final class StartupCommand extends EvidenceCommand {
   StartupCommand(
     super.out, {
-    ProcessRunner run = runProcess,
+    BoundedProcessRunner run = runProcessWithin,
     Map<String, String>? environment,
     this.infoFile = 'build/start_up_info.json',
   }) : _run = run,
@@ -26,6 +27,13 @@ final class StartupCommand extends EvidenceCommand {
         'runs',
         help: 'How many times to launch the app (1 to $_maxRuns).',
         defaultsTo: '5',
+      )
+      ..addOption(
+        'timeout',
+        help:
+            'The longest one launch may take, build included, e.g. 30m. '
+            'A launch that takes longer is stopped.',
+        defaultsTo: '20m',
       );
   }
 
@@ -44,7 +52,7 @@ final class StartupCommand extends EvidenceCommand {
     'timeToFirstFrameRasterizedMicros': 'first_frame_rasterized_us',
   };
 
-  final ProcessRunner _run;
+  final BoundedProcessRunner _run;
   final Map<String, String> _environment;
 
   /// Where Flutter writes the startup timings, relative to the app.
@@ -76,6 +84,11 @@ final class StartupCommand extends EvidenceCommand {
         'not "${results.option('runs')}".',
       );
     }
+    final limit = parseDuration(
+      results.option('timeout')!,
+      option: '--timeout',
+      max: maxLaunchTimeout,
+    );
     final passthrough = results.rest;
     for (final argument in passthrough) {
       if (_reserved.contains(argument.split('=').first)) {
@@ -100,7 +113,7 @@ final class StartupCommand extends EvidenceCommand {
 
     final rows = <Map<String, Object?>>[];
     for (var run = 1; run <= runs; run++) {
-      rows.add({'run': run, ...await _launch(flutter, arguments, run)});
+      rows.add({'run': run, ...await _launch(flutter, arguments, run, limit)});
     }
 
     return Evidence(
@@ -131,13 +144,30 @@ final class StartupCommand extends EvidenceCommand {
     FlutterTool flutter,
     List<String> arguments,
     int run,
+    Duration limit,
   ) async {
     final file = File(infoFile);
     final ProcessResult result;
     try {
       // A file left by an earlier run must not pass for this one.
       if (file.existsSync()) file.deleteSync();
-      result = await _run(flutter.executable, arguments);
+      result = await _run(flutter.executable, arguments, limit);
+    } on ProcessTimedOut catch (timedOut) {
+      final output = timedOut.output.split('\n');
+      throw Failure(
+        FailureCode.unavailableCapability,
+        'Run $run had not finished after ${limit.inSeconds} seconds, so it '
+        'was stopped.',
+        remediation:
+            'Look at the device: an install prompt or a permission dialog '
+            'on its screen blocks a launch without any error. Read '
+            'output_tail for what the launch was doing, and pass a longer '
+            '--timeout if the build needs it.',
+        details: {
+          'output_tail':
+              output.skip(output.length > 15 ? output.length - 15 : 0).toList(),
+        },
+      );
     } on ProcessException catch (error) {
       throw Failure(
         FailureCode.unavailableCapability,

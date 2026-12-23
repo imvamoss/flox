@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:vm_service/utils.dart';
 import 'package:vm_service/vm_service.dart';
-import 'package:vm_service/vm_service_io.dart';
 
 import '../cpu/cpu_profile.dart';
 import '../frames/frame_timing.dart';
@@ -71,18 +70,33 @@ abstract interface class AppConnection {
   /// cannot provide it. With [gc], garbage is collected first.
   Future<MemorySnapshot?> memory({required bool gc});
 
+  /// Completes when the connection to the app has closed: the app exited
+  /// or its device went away, or [close] was called.
+  Future<void> get gone;
+
   Future<void> close();
 }
 
 /// [AppConnection] over the Dart VM Service protocol.
+///
+/// No request waits without limit. An app that does not answer in time, or
+/// whose connection closes, is lost: that request and every later one fail
+/// with the same [Failure], and nothing more is sent.
 final class VmServiceAppConnection implements AppConnection {
   VmServiceAppConnection._(
     this._service,
     this._isolateId,
     this.buildMode,
     this.provenance,
-    this.pid,
-  );
+    this.pid, {
+    required Duration answerTimeout,
+    required Duration longAnswerTimeout,
+    required Duration watchInterval,
+  }) : _answerTimeout = answerTimeout,
+       _longAnswerTimeout = longAnswerTimeout {
+    unawaited(_service.onDone.then((_) => _markGone()));
+    _watch = Timer.periodic(watchInterval, (_) => _checkOnApp());
+  }
 
   @override
   final int? pid;
@@ -92,6 +106,24 @@ final class VmServiceAppConnection implements AppConnection {
 
   static const _connectTimeout = Duration(seconds: 10);
 
+  /// How long the app may take over a small answer.
+  static const defaultAnswerTimeout = Duration(seconds: 10);
+
+  /// How long it may take over an answer it has to gather: the CPU samples
+  /// of a large app took 8 seconds. An app that has stopped is noticed
+  /// sooner than this, through [defaultPingInterval].
+  static const defaultLongAnswerTimeout = Duration(minutes: 2);
+
+  /// The connection closes when a ping is still unanswered at the next
+  /// one, so a stopped app is lost within two of these.
+  static const defaultPingInterval = Duration(seconds: 15);
+
+  /// How often the VM is asked whether it is still there. The connection
+  /// alone does not tell: `flutter run` puts a service of its own between
+  /// flox and the app, which stays up and answers pings when the app is
+  /// gone.
+  static const defaultWatchInterval = Duration(seconds: 5);
+
   /// Connects to the VM Service at [serviceUri], an `http` or `ws` URI as
   /// printed by `flutter run`.
   ///
@@ -99,17 +131,33 @@ final class VmServiceAppConnection implements AppConnection {
   static Future<AppConnection> connect(
     Uri serviceUri, {
     Duration timeout = _connectTimeout,
+    Duration answerTimeout = defaultAnswerTimeout,
+    Duration longAnswerTimeout = defaultLongAnswerTimeout,
+    Duration pingInterval = defaultPingInterval,
+    Duration watchInterval = defaultWatchInterval,
   }) async {
     final wsUri =
         serviceUri.isScheme('ws') || serviceUri.isScheme('wss')
             ? serviceUri
             : convertToWebSocketUrl(serviceProtocolUrl: serviceUri);
 
-    final VmService service;
+    // A client of its own, so that an attempt given up can be ended: left
+    // open, it keeps this process from exiting.
+    final client = HttpClient();
+    final WebSocket socket;
     try {
-      service = await vmServiceConnectUri(wsUri.toString()).timeout(timeout);
+      socket = await WebSocket.connect(
+        wsUri.toString(),
+        customClient: client,
+      ).timeout(timeout);
+    } on TimeoutException {
+      // The forwarded port of an app its system has stopped accepts the
+      // connection and then says nothing.
+      client.close(force: true);
+      throw _notAnswering(serviceUri);
     } on Exception catch (error) {
-      // SocketException, WebSocketException or TimeoutException.
+      // SocketException or WebSocketException.
+      client.close(force: true);
       throw Failure(
         FailureCode.unavailableCapability,
         'Could not connect to the VM Service at $serviceUri: $error',
@@ -119,9 +167,32 @@ final class VmServiceAppConnection implements AppConnection {
             'as --uri.',
       );
     }
+    socket.pingInterval = pingInterval;
+    final messages = StreamController<Object?>();
+    final closed = Completer<void>();
+    socket.listen(
+      messages.add,
+      // A broken connection ends the stream as well.
+      onError: (Object _) {},
+      onDone: closed.complete,
+    );
+    final service = VmService(
+      messages.stream,
+      socket.add,
+      // A stopped app never answers the closing handshake.
+      disposeHandler:
+          () => socket.close().timeout(
+            const Duration(seconds: 2),
+            onTimeout: () {},
+          ),
+      streamClosed: closed.future,
+    );
 
+    // The VM's own service answers for the VM, each isolate for itself.
+    var vmAnswered = false;
     try {
       final vm = await service.getVM().timeout(timeout);
+      vmAnswered = true;
       for (final ref in vm.isolates ?? const <IsolateRef>[]) {
         final isolate = await service.getIsolate(ref.id!).timeout(timeout);
         final extensions = isolate.extensionRPCs ?? const <String>[];
@@ -141,6 +212,9 @@ final class VmServiceAppConnection implements AppConnection {
             'dart_version': vm.version?.split(' ').first,
           },
           vm.pid,
+          answerTimeout: answerTimeout,
+          longAnswerTimeout: longAnswerTimeout,
+          watchInterval: watchInterval,
         );
       }
       throw const Failure(
@@ -152,15 +226,10 @@ final class VmServiceAppConnection implements AppConnection {
       await service.dispose();
       rethrow;
     } on TimeoutException {
-      // The port forward of a stopped process still accepts connections.
       await service.dispose();
-      throw Failure(
-        FailureCode.unavailableCapability,
-        'The app at $serviceUri accepted the connection but does not answer.',
-        remediation:
-            'Bring the app to the front of its device: Android stops an app '
-            'that is in the background. If it is on screen, restart it.',
-      );
+      throw vmAnswered
+          ? _uiThreadBlocked('getIsolate', _span(timeout))
+          : _notAnswering(serviceUri);
     } on Exception catch (error) {
       await service.dispose();
       throw Failure(
@@ -168,6 +237,152 @@ final class VmServiceAppConnection implements AppConnection {
         'The VM Service at $serviceUri did not answer as expected: $error',
       );
     }
+  }
+
+  static Failure _notAnswering(Uri serviceUri) => Failure(
+    FailureCode.unavailableCapability,
+    'The app at $serviceUri accepted the connection but does not answer.',
+    remediation:
+        'Bring the app to the front of its device: Android and iOS stop '
+        'an app that is in the background. If it is on screen, restart it.',
+  );
+
+  static String _span(Duration limit) =>
+      limit < const Duration(seconds: 1)
+          ? '${limit.inMilliseconds} ms'
+          : '${limit.inSeconds} seconds';
+
+  static Failure _uiThreadBlocked(
+    String method,
+    String waited, {
+    String left = '',
+  }) => Failure(
+    FailureCode.unavailableCapability,
+    'The app is running, but its UI thread does not answer: `$method` got '
+    'no answer within $waited, while the VM of the app still answers.',
+    remediation:
+        'Something holds the UI thread: a long synchronous call, or a '
+        'deadlock. If the app is frozen on its device too, that is the '
+        'problem to look into. Otherwise restart the app and run this '
+        'again.$left',
+  );
+
+  final Duration _answerTimeout;
+  final Duration _longAnswerTimeout;
+
+  final _gone = Completer<void>();
+  late final Timer _watch;
+  bool _checking = false;
+
+  @override
+  Future<void> get gone => _gone.future;
+
+  void _markGone() {
+    _watch.cancel();
+    if (!_gone.isCompleted) _gone.complete();
+  }
+
+  /// Asks the VM a small question, so that a lost app is noticed while
+  /// nothing else is being asked, as in the middle of a recording.
+  Future<void> _checkOnApp() async {
+    if (_checking || _lost != null) return;
+    _checking = true;
+    try {
+      await _ask('getVMTimelineMicros', _service.getVMTimelineMicros);
+    } on Failure {
+      _markGone();
+    } on Exception {
+      // It answered, if only to refuse.
+    } finally {
+      _checking = false;
+    }
+  }
+
+  /// Why the app can no longer be asked anything; null while it can.
+  Failure? _lost;
+
+  /// Why the app's own threads no longer answer, though its VM does; null
+  /// while they do.
+  Failure? _blocked;
+
+  /// How long the VM gets to show that it still answers, at most.
+  static const _probeTimeout = Duration(seconds: 2);
+
+  /// Sends one request, named [method] to whoever reads the failure.
+  ///
+  /// [byApp] marks a request that the app's main isolate or its engine
+  /// answers, where the others are answered by the VM's own service.
+  Future<T> _ask<T>(
+    String method,
+    Future<T> Function() request, {
+    bool long = false,
+    bool byApp = false,
+  }) async {
+    if (_lost case final lost?) throw lost;
+    if (_blocked case final blocked? when byApp) throw blocked;
+    final limit = long ? _longAnswerTimeout : _answerTimeout;
+    try {
+      return await request().timeout(limit);
+    } on TimeoutException {
+      final waited = _span(limit);
+      if (byApp && await _vmAnswers()) {
+        throw _blocked ??= _blockedFailure(method, waited);
+      }
+      throw _lost ??= _lostFailure(
+        'The app stopped answering: `$method` got no answer within $waited.',
+      );
+    } on RPCError catch (error) {
+      if (!error.message.contains('connection disposed')) rethrow;
+      throw _lost ??= _lostFailure(
+        'The connection to the app closed: `$method` got no answer.',
+      );
+    } on StateError {
+      // Written to a socket that had just closed.
+      throw _lost ??= _lostFailure(
+        'The connection to the app closed: `$method` could not be sent.',
+      );
+    }
+  }
+
+  Future<bool> _vmAnswers() async {
+    try {
+      await _service.getVersion().timeout(
+        _answerTimeout < _probeTimeout ? _answerTimeout : _probeTimeout,
+      );
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  Failure _blockedFailure(String method, String waited) => _uiThreadBlocked(
+    method,
+    waited,
+    left:
+        _tracingToRestore.isEmpty
+            ? ''
+            : ' flox had switched widget tracing on in the app and could '
+                'not switch it off again: restart the app before measuring '
+                'it another way.',
+  );
+
+  Failure _lostFailure(String message) {
+    final left = [
+      if (startedCpuProfiler) 'the CPU profiler',
+      if (_tracingToRestore.isNotEmpty) 'widget tracing',
+    ];
+    return Failure(
+      FailureCode.unavailableCapability,
+      message,
+      remediation:
+          'The app exited, its device was disconnected, or its system '
+          'stopped it: Android and iOS stop an app that is in the '
+          'background or behind a locked screen. Keep the app on screen '
+          'and the device awake, then run this again.'
+          '${left.isEmpty ? '' : ' flox had switched ${left.join(' and ')} '
+                  'on in the app and could not switch it off again: restart '
+                  'the app before measuring it another way.'}',
+    );
   }
 
   final VmService _service;
@@ -189,18 +404,28 @@ final class VmServiceAppConnection implements AppConnection {
   @override
   Future<double?> displayRefreshRate() async {
     try {
-      final views = await _service.callMethod('_flutter.listViews');
+      final views = await _ask(
+        '_flutter.listViews',
+        () => _service.callMethod('_flutter.listViews'),
+        byApp: true,
+      );
       final view =
           (views.json?['views'] as List<Object?>?)
               ?.cast<Map<String, Object?>>()
               .firstOrNull;
       if (view == null) return null;
-      final rate = await _service.callMethod(
+      final rate = await _ask(
         '_flutter.getDisplayRefreshRate',
-        args: {'viewId': view['id']},
+        () => _service.callMethod(
+          '_flutter.getDisplayRefreshRate',
+          args: {'viewId': view['id']},
+        ),
+        byApp: true,
       );
       final fps = rate.json?['fps'];
       return fps is num && fps > 0 ? fps.toDouble() : null;
+    } on Failure {
+      rethrow;
     } on Exception {
       // Engine-private methods: absent on some embedders and versions.
       return null;
@@ -210,7 +435,13 @@ final class VmServiceAppConnection implements AppConnection {
   @override
   Future<int?> clockMicros() async {
     try {
-      return (await _service.getVMTimelineMicros()).timestamp;
+      final clock = await _ask(
+        'getVMTimelineMicros',
+        _service.getVMTimelineMicros,
+      );
+      return clock.timestamp;
+    } on Failure {
+      rethrow;
     } on Exception {
       return null;
     }
@@ -224,7 +455,10 @@ final class VmServiceAppConnection implements AppConnection {
     // The VM refuses a second subscription, and one lasts as long as the
     // connection.
     if (!_listening) {
-      await _service.streamListen(EventStreams.kExtension);
+      await _ask(
+        'streamListen',
+        () => _service.streamListen(EventStreams.kExtension),
+      );
       _listening = true;
     }
     return frames;
@@ -235,7 +469,12 @@ final class VmServiceAppConnection implements AppConnection {
   @override
   Future<MemorySnapshot?> memory({required bool gc}) async {
     try {
-      final profile = await _service.getAllocationProfile(_isolateId, gc: gc);
+      final profile = await _ask(
+        'getAllocationProfile',
+        () => _service.getAllocationProfile(_isolateId, gc: gc),
+        long: true,
+        byApp: true,
+      );
       final usage = profile.memoryUsage;
       final members = profile.members;
       if (usage == null || members == null) return null;
@@ -256,6 +495,8 @@ final class VmServiceAppConnection implements AppConnection {
               ),
         ],
       );
+    } on Failure {
+      rethrow;
     } on Exception {
       return null;
     }
@@ -265,20 +506,44 @@ final class VmServiceAppConnection implements AppConnection {
   Future<void> beginCapture() async {
     await _startCpuProfiler();
     try {
-      final recorded =
-          (await _service.getVMTimelineFlags()).recordedStreams ?? const [];
+      final recorded = await _recordedStreams();
       if (!_timelineStreams.every(recorded.contains)) {
         _streamsToRestore = recorded;
-        await _service.setVMTimelineFlags(
-          {...recorded, ..._timelineStreams}.toList(),
-        );
+        await _setRecordedStreams({...recorded, ..._timelineStreams}.toList());
       }
-      await _service.clearVMTimeline();
-      await _service.clearCpuSamples(_isolateId);
+      await _ask('clearVMTimeline', _service.clearVMTimeline);
+      await _ask(
+        'clearCpuSamples',
+        () => _service.clearCpuSamples(_isolateId),
+        byApp: true,
+      );
+    } on Failure {
+      rethrow;
     } on Exception {
       // The capture then reads whatever the buffers hold.
     }
   }
+
+  Future<List<String>> _recordedStreams() async =>
+      (await _ask(
+        'getVMTimelineFlags',
+        _service.getVMTimelineFlags,
+      )).recordedStreams ??
+      const [];
+
+  Future<void> _setRecordedStreams(List<String> streams) =>
+      _ask('setVMTimelineFlags', () => _service.setVMTimelineFlags(streams));
+
+  /// Reads the widget tracing named [extension], or sets it with [enabled].
+  Future<Response> _tracing(String extension, {bool? enabled}) => _ask(
+    extension,
+    () => _service.callServiceExtension(
+      extension,
+      isolateId: _isolateId,
+      args: enabled == null ? null : {'enabled': '$enabled'},
+    ),
+    byApp: true,
+  );
 
   /// What the framework writes to the timeline only when asked.
   static const _widgetTracing = [
@@ -294,19 +559,14 @@ final class VmServiceAppConnection implements AppConnection {
   Future<bool> traceWidgets() async {
     try {
       for (final extension in _widgetTracing) {
-        final before = await _service.callServiceExtension(
-          extension,
-          isolateId: _isolateId,
-        );
+        final before = await _tracing(extension);
         if ('${before.json?['enabled']}' == 'true') continue;
-        await _service.callServiceExtension(
-          extension,
-          isolateId: _isolateId,
-          args: {'enabled': 'true'},
-        );
+        await _tracing(extension, enabled: true);
         _tracingToRestore.add(extension);
       }
       return true;
+    } on Failure {
+      rethrow;
     } on Exception {
       // A framework too old to have them, or an app that is gone.
       return false;
@@ -319,17 +579,23 @@ final class VmServiceAppConnection implements AppConnection {
     if (_profilerChecked) return;
     _profilerChecked = true;
     try {
-      final flags = (await _service.getFlagList()).flags ?? const <Flag>[];
+      final flags =
+          (await _ask('getFlagList', _service.getFlagList)).flags ??
+          const <Flag>[];
       final off = flags.any(
         (flag) => flag.name == 'profiler' && flag.valueAsString == 'false',
       );
       if (!off) return;
-      startedCpuProfiler =
-          await _service.setFlag('profiler', 'true') is Success;
+      startedCpuProfiler = await _setProfiler('true') is Success;
+    } on Failure {
+      rethrow;
     } on Exception {
       // The recording then has no CPU samples.
     }
   }
+
+  Future<Response> _setProfiler(String value) =>
+      _ask('setFlag', () => _service.setFlag('profiler', value));
 
   @override
   Future<CpuProfile?> cpuProfile({
@@ -337,12 +603,15 @@ final class VmServiceAppConnection implements AppConnection {
     required int endUs,
   }) async {
     try {
-      final samples = await _service.getCpuSamples(
-        _isolateId,
-        startUs,
-        endUs - startUs,
+      final samples = await _ask(
+        'getCpuSamples',
+        () => _service.getCpuSamples(_isolateId, startUs, endUs - startUs),
+        long: true,
+        byApp: true,
       );
       return CpuProfile.fromVmService(samples.json!);
+    } on Failure {
+      rethrow;
     } on Exception {
       return null;
     }
@@ -355,32 +624,35 @@ final class VmServiceAppConnection implements AppConnection {
     bool keepRecording = false,
   }) async {
     try {
-      final Timeline timeline;
-      if (keepRecording) {
-        timeline = await _service.getVMTimeline(
+      Future<Timeline> read() => _ask(
+        'getVMTimeline',
+        () => _service.getVMTimeline(
           timeOriginMicros: startUs,
           timeExtentMicros: endUs - startUs,
-        );
+        ),
+        long: true,
+      );
+      final Timeline timeline;
+      if (keepRecording) {
+        timeline = await read();
       } else {
         // The timeline is a ring buffer that a rendering app refills
         // within seconds. Stop the recorder while reading, or the events
         // of the window are overwritten by the ones that follow it.
-        final recorded =
-            (await _service.getVMTimelineFlags()).recordedStreams ?? const [];
-        await _service.setVMTimelineFlags(const []);
+        final recorded = await _recordedStreams();
+        await _setRecordedStreams(const []);
         try {
-          timeline = await _service.getVMTimeline(
-            timeOriginMicros: startUs,
-            timeExtentMicros: endUs - startUs,
-          );
+          timeline = await read();
         } finally {
-          await _service.setVMTimelineFlags(recorded);
+          await _setRecordedStreams(recorded);
         }
       }
       return [
         for (final event in timeline.traceEvents ?? const <TimelineEvent>[])
           event.json!,
       ];
+    } on Failure {
+      rethrow;
     } on Exception {
       return null;
     }
@@ -388,28 +660,26 @@ final class VmServiceAppConnection implements AppConnection {
 
   @override
   Future<void> close() async {
+    _watch.cancel();
+    // Each of these fails at once when the app cannot answer it.
     final streams = _streamsToRestore;
     if (streams != null) {
       try {
-        await _service.setVMTimelineFlags(streams);
+        await _setRecordedStreams(streams);
       } on Exception {
         // The app is gone; there is nothing left to restore.
       }
     }
     for (final extension in _tracingToRestore) {
       try {
-        await _service.callServiceExtension(
-          extension,
-          isolateId: _isolateId,
-          args: {'enabled': 'false'},
-        );
+        await _tracing(extension, enabled: false);
       } on Exception {
         // Gone as well.
       }
     }
     if (startedCpuProfiler) {
       try {
-        await _service.setFlag('profiler', 'false');
+        await _setProfiler('false');
       } on Exception {
         // Gone as well.
       }

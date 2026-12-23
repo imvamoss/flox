@@ -53,7 +53,7 @@ void main() {
         ReportCommand(out),
         StartupCommand(
           out,
-          run: (executable, arguments) async {
+          run: (executable, arguments, limit) async {
             flutterRuns.add(arguments);
             return ProcessResult(1, 1, '', 'no device');
           },

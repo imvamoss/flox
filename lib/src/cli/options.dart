@@ -3,6 +3,9 @@ import 'package:args/args.dart';
 import '../output/envelope.dart';
 
 const _maxDuration = Duration(minutes: 10);
+
+/// The longest a launch may be given: a first build can take many minutes.
+const maxLaunchTimeout = Duration(hours: 1);
 const _maxTop = 200;
 
 void addTopOption(ArgParser parser) => parser.addOption(
@@ -24,7 +27,14 @@ int parseTop(ArgResults results) {
 }
 
 /// Parses `15s`, `500ms`, `2m`, or a bare number of seconds.
-Duration parseDuration(String text) {
+///
+/// [option] is the name the failure gives it, and [max] the longest it may
+/// be.
+Duration parseDuration(
+  String text, {
+  String option = '--duration',
+  Duration max = _maxDuration,
+}) {
   final match = RegExp(r'^(\d+)(ms|s|m)?$').firstMatch(text.trim());
   final amount = match == null ? null : int.tryParse(match.group(1)!);
   final duration = switch ((amount, match?.group(2))) {
@@ -33,12 +43,10 @@ Duration parseDuration(String text) {
     (final int n, _) => Duration(seconds: n),
     _ => null,
   };
-  if (duration == null ||
-      duration <= Duration.zero ||
-      duration > _maxDuration) {
+  if (duration == null || duration <= Duration.zero || duration > max) {
     throw Failure(
       FailureCode.invalidInput,
-      '--duration must be between 1ms and ${_maxDuration.inMinutes}m, '
+      '$option must be between 1ms and ${max.inMinutes}m, '
       'not "$text".',
       remediation: 'Use a value such as 15s, 500ms or 2m.',
     );

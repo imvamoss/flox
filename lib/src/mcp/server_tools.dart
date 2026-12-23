@@ -68,7 +68,11 @@ List<McpTool> serverTools(AppLauncher launcher) => [
                   'flutter_args must be a list of text items.',
                 ),
             },
-            timeout: parseDuration(_text(arguments, 'timeout') ?? '10m'),
+            timeout: parseDuration(
+              _text(arguments, 'timeout') ?? '10m',
+              option: 'timeout',
+              max: maxLaunchTimeout,
+            ),
           );
         }),
   ),

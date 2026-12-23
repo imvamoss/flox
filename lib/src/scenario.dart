@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'flutter_tool.dart';
+
 /// How a scenario command ended.
 final class ScenarioResult {
   const ScenarioResult({
@@ -59,14 +61,7 @@ Future<ScenarioResult> runScenario(String command, Future<void> stop) async {
   final elapsed = watch.elapsed;
   if (exitCode == null) {
     // Stopping the shell alone would leave the command it is running.
-    if (!Platform.isWindows) {
-      try {
-        await Process.run('pkill', ['-TERM', '-P', '${process.pid}']);
-      } on ProcessException {
-        // Without pkill, the command in progress runs to its end.
-      }
-    }
-    process.kill();
+    await stopProcessTree(process);
   } else {
     // Whatever the command left running keeps the pipes open; do not wait
     // for it.

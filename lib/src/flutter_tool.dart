@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,6 +14,81 @@ typedef ProcessLauncher =
 
 Future<ProcessResult> runProcess(String executable, List<String> arguments) =>
     Process.run(executable, arguments);
+
+/// Runs a process to its end, unless it takes longer than [limit]: then it
+/// is stopped and a [ProcessTimedOut] is thrown.
+typedef BoundedProcessRunner =
+    Future<ProcessResult> Function(
+      String executable,
+      List<String> arguments,
+      Duration limit,
+    );
+
+/// A process was stopped because it ran past its limit.
+final class ProcessTimedOut implements Exception {
+  const ProcessTimedOut(this.output);
+
+  /// What it had printed, standard output then standard error.
+  final String output;
+}
+
+Future<ProcessResult> runProcessWithin(
+  String executable,
+  List<String> arguments,
+  Duration limit,
+) async {
+  final process = await Process.start(executable, arguments);
+  // As Process.run does: a process that reads input must not wait for it.
+  unawaited(process.stdin.close().catchError((Object _) {}));
+  final output = [StringBuffer(), StringBuffer()];
+  final drained = Future.wait([
+    for (final (index, stream) in [process.stdout, process.stderr].indexed)
+      stream
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .forEach(output[index].write),
+  ]).then((_) {}, onError: (Object _) {});
+
+  final exitCode = await Future.any<int?>([
+    process.exitCode,
+    Future<int?>.delayed(limit),
+  ]);
+  if (exitCode == null) {
+    await stopProcessTree(process);
+    throw ProcessTimedOut('${output[0]}\n${output[1]}'.trim());
+  }
+  // Whatever the process left running keeps the pipes open; do not wait
+  // for it.
+  await drained.timeout(const Duration(seconds: 2), onTimeout: () {});
+  return ProcessResult(
+    process.pid,
+    exitCode,
+    output[0].toString(),
+    output[1].toString(),
+  );
+}
+
+/// Stops [process] and the processes it started itself.
+///
+/// The process goes first: a shell would start its next command the moment
+/// the one in progress ended.
+Future<void> stopProcessTree(Process process) async {
+  var children = const <int>[];
+  if (!Platform.isWindows) {
+    try {
+      final found = await Process.run('pgrep', ['-P', '${process.pid}']);
+      children = [
+        for (final line in '${found.stdout}'.split('\n'))
+          if (int.tryParse(line.trim()) case final pid?) pid,
+      ];
+    } on ProcessException {
+      // Without pgrep, what the process started runs to its end.
+    }
+  }
+  process.kill();
+  for (final pid in children) {
+    Process.killPid(pid);
+  }
+}
 
 Future<int> launchProcess(String executable, List<String> arguments) async {
   final process = await Process.start(

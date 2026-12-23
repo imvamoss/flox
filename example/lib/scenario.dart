@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'scenarios/blocked_ui.dart';
 import 'scenarios/build_jank.dart';
 import 'scenarios/raster_jank.dart';
 import 'scenarios/retained_memory.dart';
@@ -44,5 +45,11 @@ final scenarios = <Scenario>[
     title: 'Retained memory',
     summary: 'A cache that only grows: every tap keeps more objects alive.',
     builder: (_) => const RetainedMemoryPage(),
+  ),
+  Scenario(
+    route: '/blocked-ui',
+    title: 'Blocked UI thread',
+    summary: 'A tap holds the UI thread in a call that takes its time.',
+    builder: (_) => const BlockedUiPage(),
   ),
 ];

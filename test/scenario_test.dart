@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flox/src/scenario.dart';
 import 'package:test/test.dart';
@@ -57,6 +58,26 @@ void main() {
 
     expect(result.exitCode, isNull);
     expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+  });
+
+  test('a stopped command does not go on to its next line', () async {
+    final temp = Directory.systemTemp.createTempSync('flox_');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final marker = File('${temp.path}/next_line');
+
+    // Several times: the shell used to win this race only now and then.
+    for (var attempt = 0; attempt < 5; attempt++) {
+      final stop = Completer<void>();
+      Timer(const Duration(milliseconds: 100), stop.complete);
+      final result = await runScenario(
+        "sleep 30; echo ran > '${marker.path}'",
+        stop.future,
+      );
+      expect(result.exitCode, isNull);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+
+    expect(marker.existsSync(), isFalse);
   });
 
   test('does not wait for what the command left in the background', () async {

@@ -302,179 +302,208 @@ final class RecordCommand extends EvidenceCommand {
   }) async {
     final received = <FrameTiming>[];
     final subscription = (await app.frames()).listen(received.add);
-    await device?.begin();
-    await app.beginCapture();
-    final clockStartUs = await app.clockMicros();
-    final stopwatch = Stopwatch()..start();
-    final window = _Window(duration);
-    // Whoever drives the app, a person or a script, needs to know when
-    // the window opens. Standard output is reserved for the envelope.
-    final length = argResults!.option('duration');
-    _progress?.writeln(
-      command == null
-          ? '$label for $length. Use the app now; Ctrl-C stops early.'
-          : '$label while the --run command runs, for $length at most.',
-    );
-    // The command's end closes the window; so does a failure to start it.
-    final outcome =
+    // What a recording that fails half-way must not leave behind.
+    _Window? opened;
+    Future<Object>? running;
+    var watching = false;
+    Future<DeviceCapture>? ending;
+    try {
+      await device?.begin();
+      watching = device != null;
+      await app.beginCapture();
+      final clockStartUs = await app.clockMicros();
+      final stopwatch = Stopwatch()..start();
+      final window = opened = _Window(duration);
+      // Nothing more can be recorded from an app that is gone. The next
+      // request says what happened.
+      unawaited(app.gone.then((_) => window.close()));
+      // Whoever drives the app, a person or a script, needs to know when
+      // the window opens. Standard output is reserved for the envelope.
+      final length = argResults!.option('duration');
+      _progress?.writeln(
         command == null
-            ? null
-            : _scenario(command, window.closed)
-                .then<Object>((result) => result, onError: (Object e) => e)
-                .whenComplete(window.close);
+            ? '$label for $length. Use the app now; Ctrl-C stops early.'
+            : '$label while the --run command runs, for $length at most.',
+      );
+      // The command's end closes the window; so does a failure to start it.
+      final outcome =
+          running =
+              command == null
+                  ? null
+                  : _scenario(command, window.closed)
+                      .then<Object>(
+                        (result) => result,
+                        onError: (Object e) => e,
+                      )
+                      .whenComplete(window.close);
 
-    // The timeline is a ring buffer of a few seconds. Reading it in
-    // pieces while recording keeps what a longer recording would lose.
-    List<Map<String, Object?>>? timeline = [];
-    var timelineReadUs = clockStartUs;
-    final timelineReadSpans = <Window>[];
-    // With every widget traced, a large app fills the buffer in well
-    // under a second: read early, then as often as the app writes.
-    final chunks = argResults!.flag('timeline-chunks') || traceWidgets;
-    if (chunks && clockStartUs != null) {
-      var interval = traceWidgets ? _timelineInterval ~/ 4 : _timelineInterval;
-      // No read starts too close to the end to finish before it.
-      while (timeline != null &&
-          duration - stopwatch.elapsed > interval * 1.3) {
-        if (await _endsWithin(window.closed, interval)) break;
-        final nowUs = await app.clockMicros();
-        if (nowUs == null) break;
-        final read = Stopwatch()..start();
+      // The timeline is a ring buffer of a few seconds. Reading it in
+      // pieces while recording keeps what a longer recording would lose.
+      List<Map<String, Object?>>? timeline = [];
+      var timelineReadUs = clockStartUs;
+      final timelineReadSpans = <Window>[];
+      // With every widget traced, a large app fills the buffer in well
+      // under a second: read early, then as often as the app writes.
+      final chunks = argResults!.flag('timeline-chunks') || traceWidgets;
+      if (chunks && clockStartUs != null) {
+        var interval =
+            traceWidgets ? _timelineInterval ~/ 4 : _timelineInterval;
+        // No read starts too close to the end to finish before it.
+        while (timeline != null &&
+            duration - stopwatch.elapsed > interval * 1.3) {
+          if (await _endsWithin(window.closed, interval)) break;
+          final nowUs = await app.clockMicros();
+          if (nowUs == null) break;
+          final read = Stopwatch()..start();
+          final events = await app.timelineEvents(
+            startUs: timelineReadUs!,
+            endUs: nowUs,
+            keepRecording: true,
+          );
+          // The app stops while it writes its answer.
+          timelineReadSpans.add(
+            Window(
+              nowUs - clockStartUs,
+              nowUs - clockStartUs + read.elapsedMicroseconds,
+            ),
+          );
+          timeline = events == null ? null : (timeline..addAll(events));
+          interval = _nextTimelineRead(
+            events?.length ?? 0,
+            nowUs - timelineReadUs,
+          );
+          timelineReadUs = nowUs;
+        }
+      }
+      await window.closed;
+      stopwatch.stop();
+      final clockEndUs = await app.clockMicros();
+      _progress?.writeln('Recording stopped. Reading what the app captured.');
+      // The device goes on counting until it is asked, so ask now, while the
+      // timeline is being read.
+      final captureRead = ending = device?.end();
+
+      // CPU samples and timeline events are read by clock range. The rest
+      // of the timeline goes first, before anything else takes time:
+      // reading the CPU samples of a large app takes longer than the
+      // timeline buffer lasts.
+      final hasClock = clockStartUs != null && clockEndUs != null;
+      if (hasClock && timeline != null) {
         final events = await app.timelineEvents(
           startUs: timelineReadUs!,
-          endUs: nowUs,
-          keepRecording: true,
-        );
-        // The app stops while it writes its answer.
-        timelineReadSpans.add(
-          Window(
-            nowUs - clockStartUs,
-            nowUs - clockStartUs + read.elapsedMicroseconds,
-          ),
+          endUs: clockEndUs,
         );
         timeline = events == null ? null : (timeline..addAll(events));
-        interval = _nextTimelineRead(
-          events?.length ?? 0,
-          nowUs - timelineReadUs,
-        );
-        timelineReadUs = nowUs;
+      } else {
+        timeline = null;
       }
-    }
-    await window.closed;
-    stopwatch.stop();
-    final clockEndUs = await app.clockMicros();
-    _progress?.writeln('Recording stopped. Reading what the app captured.');
-    // The device goes on counting until it is asked, so ask now, while the
-    // timeline is being read.
-    final captureRead = device?.end();
+      await Future<void>.delayed(_flushDelay);
+      await subscription.cancel();
+      if (captureRead != null && device is IosDevice) {
+        _progress?.writeln('Reading what the device traced.');
+      }
+      final capture = await captureRead;
 
-    // CPU samples and timeline events are read by clock range. The rest
-    // of the timeline goes first, before anything else takes time:
-    // reading the CPU samples of a large app takes longer than the
-    // timeline buffer lasts.
-    final hasClock = clockStartUs != null && clockEndUs != null;
-    if (hasClock && timeline != null) {
-      final events = await app.timelineEvents(
-        startUs: timelineReadUs!,
-        endUs: clockEndUs,
-      );
-      timeline = events == null ? null : (timeline..addAll(events));
-    } else {
-      timeline = null;
-    }
-    await Future<void>.delayed(_flushDelay);
-    await subscription.cancel();
-    if (captureRead != null && device is IosDevice) {
-      _progress?.writeln('Reading what the device traced.');
-    }
-    final capture = await captureRead;
+      final scenario = switch (await outcome) {
+        null => null,
+        final ScenarioResult result => result,
+        final Object error => throw _scenarioFailure(command!, error: error),
+      };
+      if (scenario != null &&
+          scenario.exitCode != null &&
+          scenario.exitCode != 0) {
+        throw _scenarioFailure(command!, result: scenario);
+      }
 
-    final scenario = switch (await outcome) {
-      null => null,
-      final ScenarioResult result => result,
-      final Object error => throw _scenarioFailure(command!, error: error),
-    };
-    if (scenario != null &&
-        scenario.exitCode != null &&
-        scenario.exitCode != 0) {
-      throw _scenarioFailure(command!, result: scenario);
-    }
+      final cpu =
+          hasClock
+              ? await app.cpuProfile(startUs: clockStartUs, endUs: clockEndUs)
+              : null;
 
-    final cpu =
-        hasClock
-            ? await app.cpuProfile(startUs: clockStartUs, endUs: clockEndUs)
-            : null;
-
-    // Keep the frames that began inside the recording window. More arrive
-    // while waiting for the last batch.
-    final frames = [
-      for (final frame in received)
-        if ((clockStartUs == null || frame.startUs >= clockStartUs) &&
-            (clockEndUs == null || frame.startUs < clockEndUs))
-          frame,
-    ];
-    final recording = Recording(
-      provenance: {
-        'build_mode': app.buildMode.name,
-        ...app.provenance,
-        ...?device?.provenance,
-        if (capture != null) 'thermal_status': capture.thermalStatus,
-        if (capture?.cpuLimitPercent case final limit?)
-          'cpu_limit_percent': limit,
-        if (deviceUnavailable != null) 'device_unavailable': deviceUnavailable,
-        if (app.startedCpuProfiler) 'cpu_profiler_started': true,
-        if (traceWidgets) 'widget_tracing': true,
-        if (scenario != null)
-          'scenario': {
-            'command': command,
-            'exit_code': scenario.exitCode,
-            'elapsed_us': scenario.elapsed.inMicroseconds,
-            'stopped_at_duration': scenario.exitCode == null,
-          },
-      },
-      createdAt: createdAt,
-      recordedDurationUs: stopwatch.elapsedMicroseconds,
-      refreshRateHz: refreshRateHz,
-      clockStartUs: clockStartUs,
-      timelineReads: timelineReadSpans.length,
-      timelineReadSpans: timelineReadSpans,
-    );
-    final framesFile = recording.write(
-      into,
-      frames: frames,
-      cpu: cpu,
-      timeline: timeline,
-      device: capture,
-    );
-    return _Take(
-      directory: into,
-      recording: recording,
-      scenario: scenario,
-      capture: capture,
-      report: frameReport(
-        frames: frames,
+      // Keep the frames that began inside the recording window. More arrive
+      // while waiting for the last batch.
+      final frames = [
+        for (final frame in received)
+          if ((clockStartUs == null || frame.startUs >= clockStartUs) &&
+              (clockEndUs == null || frame.startUs < clockEndUs))
+            frame,
+      ];
+      final recording = Recording(
+        provenance: {
+          'build_mode': app.buildMode.name,
+          ...app.provenance,
+          ...?device?.provenance,
+          if (capture != null) 'thermal_status': capture.thermalStatus,
+          if (capture?.cpuLimitPercent case final limit?)
+            'cpu_limit_percent': limit,
+          if (deviceUnavailable != null)
+            'device_unavailable': deviceUnavailable,
+          if (app.startedCpuProfiler) 'cpu_profiler_started': true,
+          if (traceWidgets) 'widget_tracing': true,
+          if (scenario != null)
+            'scenario': {
+              'command': command,
+              'exit_code': scenario.exitCode,
+              'elapsed_us': scenario.elapsed.inMicroseconds,
+              'stopped_at_duration': scenario.exitCode == null,
+            },
+        },
+        createdAt: createdAt,
+        recordedDurationUs: stopwatch.elapsedMicroseconds,
         refreshRateHz: refreshRateHz,
         clockStartUs: clockStartUs,
         timelineReads: timelineReadSpans.length,
-        scenarioCutShort: recording.scenarioCutShort,
-        cpuProfilerStarted: recording.cpuProfilerStarted,
-        widgetTracing: recording.widgetTracing,
+        timelineReadSpans: timelineReadSpans,
+      );
+      final framesFile = recording.write(
+        into,
+        frames: frames,
+        cpu: cpu,
+        timeline: timeline,
         device: capture,
-        deviceUnavailable: recording.deviceUnavailable,
-        top: top,
-        inputs: [
-          framesFile,
-          // The report's display metrics come from this file.
-          if (capture != null) Recording.open(into).device().$2,
-        ],
-        provenance: recordingProvenance(recording, into, 'frames', [
-          ArtifactRole.frames,
-          if (cpu != null) ArtifactRole.cpu,
-          if (timeline != null) ArtifactRole.timeline,
-          if (capture != null) ArtifactRole.device,
-        ]),
-      ),
-    );
+      );
+      return _Take(
+        directory: into,
+        recording: recording,
+        scenario: scenario,
+        capture: capture,
+        report: frameReport(
+          frames: frames,
+          refreshRateHz: refreshRateHz,
+          clockStartUs: clockStartUs,
+          timelineReads: timelineReadSpans.length,
+          scenarioCutShort: recording.scenarioCutShort,
+          cpuProfilerStarted: recording.cpuProfilerStarted,
+          widgetTracing: recording.widgetTracing,
+          device: capture,
+          deviceUnavailable: recording.deviceUnavailable,
+          top: top,
+          inputs: [
+            framesFile,
+            // The report's display metrics come from this file.
+            if (capture != null) Recording.open(into).device().$2,
+          ],
+          provenance: recordingProvenance(recording, into, 'frames', [
+            ArtifactRole.frames,
+            if (cpu != null) ArtifactRole.cpu,
+            if (timeline != null) ArtifactRole.timeline,
+            if (capture != null) ArtifactRole.device,
+          ]),
+        ),
+      );
+    } on Object {
+      // The app was lost, most likely. End the wait for Ctrl-C and the
+      // --run command, and the watch on the device.
+      opened?.close();
+      await running;
+      await subscription.cancel();
+      try {
+        await (ending ?? (watching ? device?.end() : null));
+      } on Object {
+        // The failure that led here is the one to report.
+      }
+      rethrow;
+    }
   }
 
   Failure _scenarioFailure(

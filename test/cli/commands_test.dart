@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -55,6 +56,85 @@ void main() {
         ...arguments,
       ]);
     }
+
+    group('when the app is lost', () {
+      const lost = Failure(
+        FailureCode.unavailableCapability,
+        'The app stopped answering: `getVMTimelineMicros` got no answer '
+        'within 10 seconds.',
+        remediation: 'Keep the app on screen.',
+      );
+
+      test('says so instead of reporting a recording without frames', () async {
+        final app =
+            FakeApp(frames_: [frame(1, startUs: 2000)])
+              ..lost = lost
+              ..lostFromClockReading = 1;
+
+        expect(await record(app), 69);
+
+        expect(error()['code'], 'UNAVAILABLE_CAPABILITY');
+        expect(error()['message'], startsWith('The app stopped answering'));
+        expect(error()['remediation'], 'Keep the app on screen.');
+        expect(app.closed, isTrue);
+        expect(Directory(p.join(temp.path, 'rec')).existsSync(), isFalse);
+      });
+
+      test('ends as soon as the connection closes', () async {
+        final app =
+            FakeApp()
+              ..lost = lost
+              ..lostFromClockReading = 1;
+        Timer(const Duration(milliseconds: 20), app.goneCompleter.complete);
+
+        final watch = Stopwatch()..start();
+        expect(await record(app, ['--duration=1m']), 69);
+
+        expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+        expect(error()['message'], startsWith('The app stopped answering'));
+      });
+
+      test('stops the --run command and the watch on the device', () async {
+        final app =
+            FakeApp(pid: 42)
+              ..lost = lost
+              ..lostFromClockReading = 1;
+        final device = FakeDevice();
+        var stopped = false;
+        Timer(const Duration(milliseconds: 20), app.goneCompleter.complete);
+
+        final code = await FloxRunner(
+          out: out,
+          err: StringBuffer(),
+          commands: [
+            RecordCommand(
+              out,
+              connect: (_) async => app,
+              device: ({required os, required pid, serial}) async => device,
+              scenario: (command, stop) async {
+                await stop;
+                stopped = true;
+                return const ScenarioResult(
+                  exitCode: null,
+                  elapsed: Duration(milliseconds: 20),
+                );
+              },
+            ),
+          ],
+        ).execute([
+          'record',
+          '--uri=http://127.0.0.1:1234/token=/',
+          '--duration=1m',
+          '--run=./scroll.sh',
+          '--out=${p.join(temp.path, 'rec')}',
+        ]);
+
+        expect(code, 69);
+        expect(stopped, isTrue);
+        expect(device.calls, ['begin', 'end']);
+        expect(error()['message'], startsWith('The app stopped answering'));
+      });
+    });
 
     group('with --trace-widgets', () {
       final events = [
@@ -1562,7 +1642,10 @@ void main() {
     late File infoFile;
     setUp(() => infoFile = File(p.join(temp.path, 'start_up_info.json')));
 
-    Future<int> startup(List<String> arguments, {required ProcessRunner run}) {
+    Future<int> startup(
+      List<String> arguments, {
+      required BoundedProcessRunner run,
+    }) {
       return FloxRunner(
         out: out,
         err: StringBuffer(),
@@ -1578,9 +1661,12 @@ void main() {
     }
 
     /// Writes the timings Flutter would, one set per launch.
-    ProcessRunner flutter(List<int> firstFrames, {List<String>? invoked}) {
+    BoundedProcessRunner flutter(
+      List<int> firstFrames, {
+      List<String>? invoked,
+    }) {
       var launch = 0;
-      return (executable, arguments) async {
+      return (executable, arguments, limit) async {
         invoked?.add([executable, ...arguments].join(' '));
         final firstFrame = firstFrames[launch++];
         infoFile.writeAsStringSync(
@@ -1645,7 +1731,7 @@ void main() {
       final exitCode = await startup(
         ['--runs=2'],
         run:
-            (executable, arguments) async =>
+            (executable, arguments, limit) async =>
                 ProcessResult(0, 1, 'No devices found', ''),
       );
 
@@ -1659,9 +1745,11 @@ void main() {
     test('timings left by an earlier run do not count', () async {
       infoFile.writeAsStringSync('{"timeToFirstFrameMicros": 1}');
 
-      final exitCode = await startup([
-        '--runs=1',
-      ], run: (executable, arguments) async => ProcessResult(0, 0, '', ''));
+      final exitCode = await startup(
+        ['--runs=1'],
+        run:
+            (executable, arguments, limit) async => ProcessResult(0, 0, '', ''),
+      );
 
       expect(exitCode, 69);
     });
@@ -1669,13 +1757,60 @@ void main() {
     test('timings in an unexpected shape are a decode failure', () async {
       final exitCode = await startup(
         ['--runs=1'],
-        run: (executable, arguments) async {
+        run: (executable, arguments, limit) async {
           infoFile.writeAsStringSync('{"timeToFirstFrameMicros": "soon"}');
           return ProcessResult(0, 0, '', '');
         },
       );
 
       expect(exitCode, 65);
+    });
+
+    test(
+      'gives each launch the time limit, twenty minutes unless told',
+      () async {
+        final limits = <Duration>[];
+        BoundedProcessRunner run() {
+          final launch = flutter([90]);
+          return (executable, arguments, limit) {
+            limits.add(limit);
+            return launch(executable, arguments, limit);
+          };
+        }
+
+        expect(await startup(['--runs=1'], run: run()), 0);
+        out.clear();
+        expect(await startup(['--runs=1', '--timeout=25m'], run: run()), 0);
+
+        expect(limits, const [Duration(minutes: 20), Duration(minutes: 25)]);
+      },
+    );
+
+    test('a launch that runs past its limit is a failure', () async {
+      final exitCode = await startup(
+        ['--runs=2', '--timeout=90s'],
+        run: (executable, arguments, limit) async {
+          throw const ProcessTimedOut('Installing app...\nWaiting');
+        },
+      );
+
+      expect(exitCode, 69);
+      expect(
+        error()['message'],
+        'Run 1 had not finished after 90 seconds, so it was stopped.',
+      );
+      expect(error()['remediation'], contains('an install prompt'));
+      expect((error()['details'] as Map<String, Object?>)['output_tail'], [
+        'Installing app...',
+        'Waiting',
+      ]);
+    });
+
+    test('rejects a time limit of more than an hour', () async {
+      expect(await startup(['--timeout=2h'], run: flutter([])), 64);
+      out.clear();
+      expect(await startup(['--timeout=61m'], run: flutter([])), 64);
+      expect(error()['message'], startsWith('--timeout must be between'));
     });
 
     test('rejects a bad run count and a build mode flag', () async {
@@ -1702,6 +1837,23 @@ void main() {
         );
       }
     });
+  });
+
+  test('parseDuration names the option and takes its own longest value', () {
+    expect(
+      parseDuration('25m', option: '--timeout', max: maxLaunchTimeout),
+      const Duration(minutes: 25),
+    );
+    expect(
+      () => parseDuration('61m', option: '--timeout', max: maxLaunchTimeout),
+      throwsA(
+        isA<Failure>().having(
+          (f) => f.message,
+          'message',
+          '--timeout must be between 1ms and 60m, not "61m".',
+        ),
+      ),
+    );
   });
 
   group('resolveServiceUri', () {

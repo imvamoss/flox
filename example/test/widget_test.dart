@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flox_example/auto_scroll.dart';
 import 'package:flox_example/main.dart';
 import 'package:flox_example/scenario.dart';
+import 'package:flox_example/scenarios/blocked_ui.dart';
 import 'package:flox_example/scenarios/build_jank.dart';
 import 'package:flox_example/scenarios/retained_memory.dart';
 import 'package:flox_example/scenarios/smooth_list.dart';
@@ -45,6 +46,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(retainedRecords, hasLength(2 * recordsPerLoad));
     expect(retainedRecords.last.label, 'record ${2 * recordsPerLoad - 1}');
+  });
+
+  testWidgets('each button blocks for its own time', (tester) async {
+    final blocked = <Duration>[];
+    await tester.pumpWidget(
+      MaterialApp(home: BlockedUiPage(block: blocked.add)),
+    );
+
+    await tester.tap(find.text('Block for 15 seconds'));
+    await tester.tap(find.text('Block for 3 minutes'));
+
+    expect(blocked, BlockedUiPage.durations);
   });
 
   test('expensiveChecksum is deterministic', () {

@@ -7,7 +7,7 @@ import 'package:flox/src/cli/runner.dart';
 import 'package:flox/src/cli/setup_command.dart';
 
 Future<void> main(List<String> arguments) async {
-  exitCode = await FloxRunner(
+  final code = await FloxRunner(
     out: stdout,
     err: stderr,
     commands: [
@@ -21,4 +21,13 @@ Future<void> main(List<String> arguments) async {
       SetupCommand(stdout),
     ],
   ).execute(arguments);
+  // Something still open, a connection attempt that was given up for
+  // instance, must not keep a finished command from exiting.
+  try {
+    await stdout.flush();
+    await stderr.flush();
+  } on Object {
+    // Whoever read the output has gone.
+  }
+  exit(code);
 }

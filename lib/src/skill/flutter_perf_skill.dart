@@ -115,6 +115,24 @@ animation to settle. `--duration` is then the longest the command may take
 coordinates from a screenshot (`adb exec-out screencap -p > screen.png`)
 rather than guessing them.
 
+A failure that says the app stopped answering, or that the connection to
+it closed, means the app was lost while flox was using it: it exited, the
+device was unplugged, or Android or iOS stopped it because it went to the
+background or the screen locked. Nothing was saved. Do not record again
+blindly: check that the app is on screen and the device awake (`flox
+doctor`), tell the user what happened if they have to bring it back, and
+take the whole recording again. If the failure says the CPU profiler or
+widget tracing is still on in the app, have the app restarted before any
+recording whose timings you will quote.
+
+A failure that says the UI thread does not answer is something else: the
+app is alive and frozen, held in a long synchronous call or a deadlock.
+That is a finding, not a tooling problem: tell the user what they were
+doing when it happened. The frame report cannot show such a freeze. If the
+user saw the app freeze during a recording that succeeded, expect very few
+frames and CPU samples for its length, and say that the recording does not
+cover the freeze rather than calling the screen smooth.
+
 If you cannot drive the device yourself, ask the user to do the interaction:
 run `flox record --duration 10s` and tell them to begin when it prints
 `Recording for` on standard error. That is the usual way on iOS, which has
@@ -431,6 +449,13 @@ flox startup --runs 5 -- <flutter run arguments>
 This launches the app five times and reports time to the first frame for
 each. Times start when the Flutter engine starts, so native startup before
 that is not included. The app is left running after the last launch.
+
+Each launch builds first, and gets twenty minutes. A failure that says a run
+had not finished and was stopped comes with the end of Flutter's output in
+`error.details.output_tail`: if that shows a build still going, pass a
+longer `--timeout` (up to `60m`); if it shows the app being installed or
+started, look at the device or ask the user to, since an install prompt or
+a permission dialog blocks a launch without any error.
 
 ## Rules of evidence
 

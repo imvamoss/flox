@@ -62,6 +62,9 @@ final class FakeApp implements AppConnection {
   /// The first reading is [clockUs]; later ones are [clockEndUs].
   @override
   Future<int?> clockMicros() async {
+    if (lost case final lost? when _clockAsked++ >= lostFromClockReading) {
+      throw lost;
+    }
     if (clockStepUs case final step?) return clockUs! + step * _clockReads++;
     final reading = _clockRead ? clockEndUs : clockUs;
     _clockRead = true;
@@ -121,6 +124,18 @@ final class FakeApp implements AppConnection {
     memoryCalls.add(gc);
     return heap;
   }
+
+  /// Completed by a test that takes the app away.
+  final goneCompleter = Completer<void>();
+
+  @override
+  Future<void> get gone => goneCompleter.future;
+
+  /// When set, reading the clock fails with it from this reading on, as
+  /// every request to a lost app does.
+  Object? lost;
+  int lostFromClockReading = 0;
+  int _clockAsked = 0;
 
   @override
   Future<void> close() async => closed = true;
