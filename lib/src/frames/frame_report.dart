@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../device/device_capture.dart';
 import '../device/device_report.dart';
 import '../output/envelope.dart';
+import '../timeline/ui_stalls.dart';
 import 'frame_timing.dart';
 
 /// Refresh rate assumed when the device does not report one.
@@ -13,6 +14,9 @@ const fallbackRefreshRateHz = 60.0;
 /// Metrics cover every frame. Rows are the janky frames, worst first, capped
 /// at [top]. [clockStartUs] is the device clock when recording began; frame
 /// offsets are relative to it, or to the first frame when it is unknown.
+///
+/// [timeline] is the recording's timeline events when it kept them. They
+/// show what the frames cannot: the UI thread held up with no frame drawn.
 Evidence frameReport({
   required List<FrameTiming> frames,
   required double? refreshRateHz,
@@ -24,6 +28,7 @@ Evidence frameReport({
   bool widgetTracing = false,
   DeviceCapture? device,
   String? deviceUnavailable,
+  List<Map<String, Object?>>? timeline,
   List<InputRef> inputs = const [],
   Map<String, Object?> provenance = const {},
 }) {
@@ -43,6 +48,8 @@ Evidence frameReport({
     final byCost = _worstPhaseUs(b).compareTo(_worstPhaseUs(a));
     return byCost != 0 ? byCost : a.number.compareTo(b.number);
   });
+
+  final stalls = timeline == null ? null : uiStalls(timeline, frames);
 
   return Evidence(
     inputs: inputs,
@@ -66,6 +73,22 @@ Evidence frameReport({
           device?.displayRate == null
               ? null
               : displayRateSummary(device!.displayRate!),
+      'ui_thread_stalls':
+          stalls == null
+              ? null
+              : {
+                'threshold_us': uiStallThresholdUs,
+                'count': stalls.length,
+                'total_us': stalls.fold(0, (sum, s) => sum + s.durationUs),
+                'longest': [
+                  for (final stall in stalls.take(_stallsListed))
+                    {
+                      'name': stall.name,
+                      'offset_us': stall.startUs - originUs,
+                      'duration_us': stall.durationUs,
+                    },
+                ],
+              },
     },
     rows: [
       for (final frame in janky.take(top))
@@ -94,6 +117,18 @@ Evidence frameReport({
             'status, thread times) were not read: $deviceUnavailable.',
       'Flutter renders a frame only when something changes, so time the app '
           'spent idle is not represented.',
+      if (stalls != null && stalls.isNotEmpty)
+        'The UI thread was held up: it spent '
+            '${(stalls.first.durationUs / 1000).round()} ms in '
+            '`${stalls.first.name}`, '
+            '${((stalls.first.startUs - originUs) / 1000).round()} ms into '
+            'the recording, without beginning a frame'
+            '${stalls.length == 1 ? '' : ', and ${stalls.length - 1} more '
+                    'times for ${uiStallThresholdUs ~/ 1000} ms or longer'} '
+            '(ui_thread_stalls). The app draws nothing and answers no touch '
+            'meanwhile. The frame metrics leave this out, since no frame '
+            'exists for it, and a thread that waits instead of computing '
+            'gets no CPU samples.',
       if (timelineReads > 0 && !widgetTracing)
         'The timeline was read $timelineReads times during this recording '
             '(--timeline-chunks). Each read holds the app up for about a '
@@ -122,6 +157,9 @@ Evidence frameReport({
     ],
   );
 }
+
+/// How many stalls the metrics name.
+const _stallsListed = 3;
 
 int _worstPhaseUs(FrameTiming frame) => math.max(frame.buildUs, frame.rasterUs);
 

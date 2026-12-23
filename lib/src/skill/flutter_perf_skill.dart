@@ -128,10 +128,19 @@ recording whose timings you will quote.
 A failure that says the UI thread does not answer is something else: the
 app is alive and frozen, held in a long synchronous call or a deadlock.
 That is a finding, not a tooling problem: tell the user what they were
-doing when it happened. The frame report cannot show such a freeze. If the
-user saw the app freeze during a recording that succeeded, expect very few
-frames and CPU samples for its length, and say that the recording does not
-cover the freeze rather than calling the screen smooth.
+doing when it happened.
+
+A freeze that ends inside a recording does not fail it. Read
+`metrics.ui_thread_stalls` in the frame report: each stall is 250 ms or
+more that the UI thread spent in one piece of work without beginning a
+frame, with the name of that work (`Engine::DispatchPointerDataPacket` is
+the handling of a touch, so look at what the tapped widget's handler calls)
+and where in the recording it began. Such a recording has few frames and
+few CPU samples for its length, and its frame percentiles say nothing of
+the freeze: report the stall, do not call the screen smooth. A count of 0
+does not prove there was none, since the engine does not trace every kind
+of work and the timeline keeps only its last part; null means the
+recording cannot tell.
 
 If you cannot drive the device yourself, ask the user to do the interaction:
 run `flox record --duration 10s` and tell them to begin when it prints

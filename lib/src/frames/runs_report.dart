@@ -93,10 +93,12 @@ Evidence runsReport({
                             ? null
                             : ((value.last - value.first) * 100 / value.first)
                                 .round(),
+                    // Runs that merely happen to be in order did not
+                    // get slower or faster.
                     'direction': switch (value.rising) {
-                      true => 'slower',
-                      false => 'faster',
-                      null => 'none',
+                      true when isDrift(value) => 'slower',
+                      false when isDrift(value) => 'faster',
+                      _ => 'none',
                     },
                     'by_chance_percent': value.byChancePercent,
                   },

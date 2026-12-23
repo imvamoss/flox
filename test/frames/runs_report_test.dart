@@ -159,7 +159,12 @@ void main() {
 
       expect(
         (evidence.metrics['drift'] as Map<String, Object?>)['build_us.p50'],
-        containsPair('by_chance_percent', 8.33),
+        allOf(
+          containsPair('by_chance_percent', 8.33),
+          containsPair('change_percent', 6),
+          // In order, but too close together to call slower.
+          containsPair('direction', 'none'),
+        ),
       );
       expect(evidence.limitations.join(), isNot(contains('From run to run')));
     });

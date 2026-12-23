@@ -42,7 +42,8 @@
     "janky_frame_count": 196,
     "janky_frame_percent": 46.9,
     "display": null,
-    "display_rate": null
+    "display_rate": null,
+    "ui_thread_stalls": null
   },
   "rows": [
     {

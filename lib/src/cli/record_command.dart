@@ -477,11 +477,14 @@ final class RecordCommand extends EvidenceCommand {
           widgetTracing: recording.widgetTracing,
           device: capture,
           deviceUnavailable: recording.deviceUnavailable,
+          timeline: timeline,
           top: top,
           inputs: [
             framesFile,
             // The report's display metrics come from this file.
             if (capture != null) Recording.open(into).device().$2,
+            // And what it says of the UI thread from this one.
+            if (timeline != null) Recording.open(into).timeline().$2,
           ],
           provenance: recordingProvenance(recording, into, 'frames', [
             ArtifactRole.frames,

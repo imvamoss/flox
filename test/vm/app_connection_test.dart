@@ -62,6 +62,9 @@ final class _FakeVm {
     'ext.flutter.profileWidgetBuilds',
   };
 
+  /// False for an app whose VM is up while Flutter is still starting.
+  bool flutterStarted = true;
+
   /// Whether the VM's CPU profiler is off, as in an app opened by hand.
   bool profilerOff = false;
 
@@ -93,7 +96,7 @@ final class _FakeVm {
       'id': 'isolates/1',
       'number': '1',
       'name': 'main',
-      'extensionRPCs': ['ext.flutter.profileWidgetBuilds'],
+      'extensionRPCs': [if (flutterStarted) 'ext.flutter.profileWidgetBuilds'],
     },
     'getVersion' => {'type': 'Version', 'major': 4, 'minor': 16},
     'getVMTimelineMicros' => {'type': 'Timestamp', 'timestamp': 123},
@@ -151,6 +154,43 @@ void main() {
     await app.beginCapture();
     expect(app.startedCpuProfiler, isFalse);
     await app.close();
+  });
+
+  test('waits for an app that is still starting', () async {
+    final vm = await _FakeVm.start();
+    vm.flutterStarted = false;
+    Timer(const Duration(milliseconds: 600), () => vm.flutterStarted = true);
+
+    final app = await connect(vm);
+
+    expect(app.buildMode, BuildMode.profile);
+    expect(
+      vm.asked.where((method) => method == 'getVM').length,
+      greaterThan(1),
+    );
+    await app.close();
+  });
+
+  test('gives up on a VM in which Flutter never starts', () async {
+    final vm = await _FakeVm.start();
+    vm.flutterStarted = false;
+
+    final watch = Stopwatch()..start();
+    await expectLater(
+      VmServiceAppConnection.connect(
+        vm.uri,
+        timeout: const Duration(milliseconds: 600),
+      ),
+      throwsA(
+        isA<Failure>().having(
+          (f) => f.message,
+          'message',
+          'The VM has no Flutter isolate, 600 ms after it was first asked.',
+        ),
+      ),
+    );
+    expect(watch.elapsed, greaterThan(const Duration(milliseconds: 550)));
+    expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
   });
 
   test('a request the app does not know is not a lost app', () async {

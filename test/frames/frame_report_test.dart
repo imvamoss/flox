@@ -29,6 +29,7 @@ void main() {
       'janky_frame_percent': 75.0,
       'display': null,
       'display_rate': null,
+      'ui_thread_stalls': null,
     });
     expect(report.rows.map((row) => row['number']), [4, 3, 2]);
     expect(report.rows.first, {
@@ -109,5 +110,86 @@ void main() {
     expect(report.metrics['build_us'], isNull);
     expect(report.metrics['janky_frame_percent'], isNull);
     expect(report.limitations, contains(contains('No frame was rendered')));
+  });
+
+  group('with the timeline', () {
+    Map<String, Object?> event(String phase, String name, int ts) => {
+      'ph': phase,
+      'name': name,
+      'ts': ts,
+      'tid': 1,
+    };
+    final uiThread = {
+      'ph': 'M',
+      'name': 'thread_name',
+      'tid': 1,
+      'args': {'name': '1.ui (1)'},
+    };
+
+    test('names what held the UI thread up between frames', () {
+      final report = frameReport(
+        frames: [frame(1, startUs: 1000), frame(2, startUs: 20500000)],
+        refreshRateHz: 60,
+        clockStartUs: 500,
+        top: 10,
+        timeline: [
+          uiThread,
+          event('B', 'Frame', 1000),
+          event('E', 'Frame', 3000),
+          event('B', 'Engine::DispatchPointerDataPacket', 5000500),
+          event('E', 'Engine::DispatchPointerDataPacket', 20000500),
+          event('B', 'Frame', 20500000),
+          event('E', 'Frame', 20502000),
+        ],
+      );
+
+      expect(report.metrics['ui_thread_stalls'], {
+        'threshold_us': 250000,
+        'count': 1,
+        'total_us': 15000000,
+        'longest': [
+          {
+            'name': 'Engine::DispatchPointerDataPacket',
+            'offset_us': 5000000,
+            'duration_us': 15000000,
+          },
+        ],
+      });
+      expect(
+        report.limitations,
+        contains(
+          startsWith(
+            'The UI thread was held up: it spent 15000 ms in '
+            '`Engine::DispatchPointerDataPacket`, 5000 ms into the '
+            'recording, without beginning a frame (ui_thread_stalls).',
+          ),
+        ),
+      );
+    });
+
+    test('a timeline without a stall says so and adds no limitation', () {
+      final report = frameReport(
+        frames: [frame(1, startUs: 1000)],
+        refreshRateHz: 60,
+        clockStartUs: 500,
+        top: 10,
+        timeline: [
+          uiThread,
+          event('B', 'Frame', 1000),
+          event('E', 'Frame', 3000),
+        ],
+      );
+
+      expect(report.metrics['ui_thread_stalls'], {
+        'threshold_us': 250000,
+        'count': 0,
+        'total_us': 0,
+        'longest': <Object?>[],
+      });
+      expect(
+        report.limitations,
+        isNot(contains(startsWith('The UI thread was held up'))),
+      );
+    });
   });
 }

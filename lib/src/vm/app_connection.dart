@@ -106,6 +106,9 @@ final class VmServiceAppConnection implements AppConnection {
 
   static const _connectTimeout = Duration(seconds: 10);
 
+  /// How often an app that is still starting is asked again.
+  static const _startingPoll = Duration(milliseconds: 250);
+
   /// How long the app may take over a small answer.
   static const defaultAnswerTimeout = Duration(seconds: 10);
 
@@ -190,38 +193,50 @@ final class VmServiceAppConnection implements AppConnection {
 
     // The VM's own service answers for the VM, each isolate for itself.
     var vmAnswered = false;
+    // An app that has just started has its VM Service up before Flutter
+    // is: seconds before, on a slow phone.
+    final waited = Stopwatch()..start();
     try {
-      final vm = await service.getVM().timeout(timeout);
-      vmAnswered = true;
-      for (final ref in vm.isolates ?? const <IsolateRef>[]) {
-        final isolate = await service.getIsolate(ref.id!).timeout(timeout);
-        final extensions = isolate.extensionRPCs ?? const <String>[];
-        if (!extensions.any((name) => name.startsWith('ext.flutter.'))) {
-          continue;
+      while (true) {
+        final vm = await service.getVM().timeout(timeout);
+        vmAnswered = true;
+        for (final ref in vm.isolates ?? const <IsolateRef>[]) {
+          final isolate = await service.getIsolate(ref.id!).timeout(timeout);
+          final extensions = isolate.extensionRPCs ?? const <String>[];
+          if (!extensions.any((name) => name.startsWith('ext.flutter.'))) {
+            continue;
+          }
+          return VmServiceAppConnection._(
+            service,
+            ref.id!,
+            // Registered inside an assert, so it exists only in debug
+            // builds.
+            extensions.contains('ext.flutter.debugPaint')
+                ? BuildMode.debug
+                : BuildMode.profile,
+            {
+              'os': vm.operatingSystem,
+              'cpu': vm.targetCPU,
+              'dart_version': vm.version?.split(' ').first,
+            },
+            vm.pid,
+            answerTimeout: answerTimeout,
+            longAnswerTimeout: longAnswerTimeout,
+            watchInterval: watchInterval,
+          );
         }
-        return VmServiceAppConnection._(
-          service,
-          ref.id!,
-          // Registered inside an assert, so it exists only in debug builds.
-          extensions.contains('ext.flutter.debugPaint')
-              ? BuildMode.debug
-              : BuildMode.profile,
-          {
-            'os': vm.operatingSystem,
-            'cpu': vm.targetCPU,
-            'dart_version': vm.version?.split(' ').first,
-          },
-          vm.pid,
-          answerTimeout: answerTimeout,
-          longAnswerTimeout: longAnswerTimeout,
-          watchInterval: watchInterval,
-        );
+        if (waited.elapsed >= timeout) {
+          throw Failure(
+            FailureCode.unavailableCapability,
+            'The VM has no Flutter isolate, ${_span(timeout)} after it was '
+            'first asked.',
+            remediation:
+                'Wait for the app to finish starting, then try again. An '
+                'app that is not a Flutter app has none.',
+          );
+        }
+        await Future<void>.delayed(_startingPoll);
       }
-      throw const Failure(
-        FailureCode.unavailableCapability,
-        'The VM has no Flutter isolate.',
-        remediation: 'Wait for the app to finish starting, then try again.',
-      );
     } on Failure {
       await service.dispose();
       rethrow;

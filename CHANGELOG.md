@@ -4,6 +4,8 @@
 
 - `doctor` checks the Flutter tool, the connected devices and the running app.
 - `launch` runs the app in profile mode and publishes its VM Service URI.
+- Connecting waits for an app that is still starting: its VM Service is up
+  before Flutter is, by seconds on a slow phone.
 - `attach --package <id>` does the same for a profile build already
   installed on an Android device, without building: it starts the app when
   needed, finds its VM Service in the device's log and forwards the port.
@@ -71,6 +73,9 @@
 - `compare` sets the frame metrics of candidate recordings against baseline
   recordings and says which differences exceed the variation between runs.
 - `record` announces on standard error when its window opens and closes.
+- The frame report names what held the UI thread up between frames
+  (`ui_thread_stalls`), read from the timeline: a freeze of the app leaves
+  no frame to measure.
 - No request to the app waits without limit: an app that exits, is
   unplugged or is stopped by its system fails the command with a message
   that says so, at once when the connection closes and within seconds

@@ -44,6 +44,16 @@ dart pub global activate --source path .
 Then run these from the directory of a Flutter app, with a device connected:
 an Android device, or an iPhone or iPad with Developer Mode on.
 
+flox has been run on four phones so far: a Pixel 8 and a Galaxy A16
+(SM-A165F) on Android 16, a Galaxy A06 (SM-A065F) on Android 14, and an
+iPhone 15 Pro Max. The two Galaxy phones are low-end MediaTek devices with
+4 GB of memory; on the A06 the example's expensive list item took 29 ms to
+build where the Pixel 8 took 17.5 ms. What flox reads from the app's Dart
+VM is the same
+everywhere. What it reads from the device itself (`adb`, `xctrace`) can
+differ between makers and system versions; a part a device does not give
+is null, with a limitation saying so.
+
 ```console
 flox doctor                          # Flutter, devices, running app
 flox launch -- --flavor dev          # profile build; stays in the foreground
@@ -67,8 +77,8 @@ not running, forwards its VM Service port with `adb` and leaves the URI in
 the same file. On a Pixel 8 the example app was started and attached in
 about a second. An app that is already running is left alone, and found
 only while the line it wrote at its start is still in the device's log.
-That log is small (256 KiB on that phone), so after a while the line is
-gone; `attach` then says so and takes `--restart`,
+That log is small (256 KiB on that Pixel 8, 5 MiB on a Galaxy A16), so
+after a while the line is gone; `attach` then says so and takes `--restart`,
 which stops the app and starts it again. The app then shows its first
 screen and has lost what it had in memory, so use the app up to the screen
 you want before recording. There is nothing like it for iOS yet.
@@ -104,11 +114,38 @@ small request and after 2 minutes for the CPU samples, the timeline or the
 heap, which a large app takes seconds to write. The example's `/blocked-ui`
 screen holds the UI thread in `sleep`: a recording started during a
 15-second block was refused after 10 seconds, and one that a 3-minute block
-outlasted failed 2 minutes after its window closed. A block that ends
-inside the recording leaves next to nothing in it. A 25-second recording
-with a 15-second block came back whole with 2 frames and 13 CPU samples,
-because Flutter draws no frame meanwhile and the VM takes no sample of a
-thread that sleeps. flox does not point out such a block yet.
+outlasted failed 2 minutes after its window closed.
+
+A block that ends inside the recording leaves next to nothing in the
+frames: a 25-second recording with a 15-second block came back whole with 3
+frames and a handful of CPU samples, because Flutter draws no frame
+meanwhile and the VM takes no sample of a thread that sleeps. The timeline
+has it, though, and the frame report reads it from there:
+
+```json
+"ui_thread_stalls": {
+  "threshold_us": 250000,
+  "count": 1,
+  "total_us": 15004207,
+  "longest": [
+    {
+      "name": "Engine::DispatchPointerDataPacket",
+      "offset_us": 1896388,
+      "duration_us": 15004207
+    }
+  ]
+}
+```
+
+A stall is a quarter of a second or more that the UI thread spent in one
+piece of work without beginning a frame; here, the handling of a touch. A
+limitation says the same in words. Two scripted scrolls of the example's
+build-jank screen, one of them with `--trace-widgets`, gave a count of 0.
+The stalls are only as good as the timeline: work the engine does not trace
+there is not seen, nor anything older than what the timeline's buffer still
+held, so a count of 0 does not prove there was none. `ui_thread_stalls` is
+null when the recording has no timeline or the timeline does not show the
+UI thread, as in a recording in which nothing happened.
 
 With `--run <command>`, `record` drives the app itself. The command, for
 instance a script of `adb shell input` gestures, starts when the recording
@@ -307,7 +344,10 @@ CPU, GPU and battery, and `cpu_limit_percent`, the share of its top
 frequency that the system allowed each group of CPU cores. A limit under
 100 is the system holding the CPU back, which is how a warm phone slows
 down, and the limit can move from one minute to the next while the
-temperature stays where it is. The view also lists the CPU time of each
+temperature stays where it is. Not every phone lets `adb` read the limit:
+a Pixel 8 does, a Galaxy A16 and a Galaxy A06 do not, and it is then left
+out. The view
+also lists the CPU time of each
 thread of the app:
 
 ```json

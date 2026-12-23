@@ -122,6 +122,8 @@ final class ReportCommand extends EvidenceCommand {
     if (view == 'frames') {
       final (frames, framesFile) = saved.frames();
       final device = saved.has(ArtifactRole.device) ? saved.device() : null;
+      final timeline =
+          saved.has(ArtifactRole.timeline) ? saved.timeline() : null;
       return frameReport(
         frames: frames,
         refreshRateHz: recording.refreshRateHz,
@@ -132,8 +134,13 @@ final class ReportCommand extends EvidenceCommand {
         widgetTracing: recording.widgetTracing,
         device: device?.$1,
         deviceUnavailable: recording.deviceUnavailable,
+        timeline: timeline?.$1,
         top: top,
-        inputs: [framesFile, if (device != null) device.$2],
+        inputs: [
+          framesFile,
+          if (device != null) device.$2,
+          if (timeline != null) timeline.$2,
+        ],
         provenance: provenance,
       );
     }
