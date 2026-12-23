@@ -159,6 +159,45 @@ void main() {
     expect(const DeviceCapture().thermalStatus, isNull);
   });
 
+  test('says when the system held the CPU back', () {
+    const capture = DeviceCapture(
+      thermalStart: ThermalState(
+        status: 0,
+        skinCelsius: 36.5,
+        cpuCelsius: 61,
+        gpuCelsius: 55,
+        cpuLimitPercent: [100, 100, 90],
+      ),
+      thermalEnd: ThermalState(status: 0, cpuLimitPercent: [84, 56, 53]),
+    );
+
+    final read = DeviceCapture.fromJson(capture.toJson());
+    expect(read.toJson(), capture.toJson());
+    expect(read.thermalStart!.toJson(), {
+      'status': 0,
+      'battery_c': null,
+      'skin_c': 36.5,
+      'cpu_c': 61,
+      'gpu_c': 55,
+      'cpu_limit_percent': [100, 100, 90],
+    });
+    expect(read.cpuLimitPercent, 53);
+    expect(
+      deviceLimitations(read),
+      contains(contains('no more than 53% of their top frequency')),
+    );
+
+    expect(const DeviceCapture().cpuLimitPercent, isNull);
+    expect(
+      deviceLimitations(
+        const DeviceCapture(
+          thermalEnd: ThermalState(status: 0, cpuLimitPercent: [100, 100]),
+        ),
+      ).join(),
+      isNot(contains('top frequency')),
+    );
+  });
+
   group('what an iOS device gives through xctrace', () {
     const capture = DeviceCapture(
       source: 'xctrace',

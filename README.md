@@ -76,6 +76,14 @@ window opens, and the recording ends when it exits; `--duration` is then the
 longest it may take. A command that fails saves nothing. `--repeat <n>`
 records the command that many times over, into `run_1`, `run_2` and so on
 under `--out`, and reports the spread of every frame metric across the runs.
+With three runs or more it also says whether they drifted: when the median
+build or raster time rose or fell from run to run as steadily as chance
+orders runs at most one time in ten, and by a tenth or more, a limitation
+says so and `drift` has the numbers. On a Pixel 8 that started cool, six
+runs of the example's build-jank screen went from a median build of 1.07 ms
+to 1.53 ms in order, while the skin temperature rose by one degree and the
+system reported no throttling at all. The spread of such runs is not noise,
+and their median describes a device that was changing.
 The command has to leave the app where it found it, so that each run shows
 the same thing. Nothing on a Mac can swipe on an iPhone the way `adb` does
 on Android, so on iOS the command only sets the length of the window while
@@ -250,8 +258,14 @@ engine's own account of which frames took too long. The two can differ: on
 the example's smooth list, 28 to 43 frames of about 620 were shown late
 although only two or three exceeded the budget in build or in raster alone.
 
-`report --view device` adds the thermal status and battery temperature at
-both ends of the recording, and the CPU time of each thread of the app:
+`report --view device` adds how warm the device was at both ends of the
+recording: its thermal status, the temperatures of its surface (`skin_c`),
+CPU, GPU and battery, and `cpu_limit_percent`, the share of its top
+frequency that the system allowed each group of CPU cores. A limit under
+100 is the system holding the CPU back, which is how a warm phone slows
+down, and the limit can move from one minute to the next while the
+temperature stays where it is. The view also lists the CPU time of each
+thread of the app:
 
 ```json
 {"thread": "ox.flox_example", "tid": 22484, "cpu_us": 3333982, "cpu_percent": 48.3, "wait_us": 30452}
@@ -261,7 +275,8 @@ both ends of the recording, and the CPU time of each thread of the app:
 `wait_us` is time a thread was ready to run and had no CPU, which tells a
 busy device from slow code. A recording made while the device limited its
 own speed says so, and `compare` warns when its two sides were recorded at
-different thermal statuses. `--no-device-stats` skips all of it, and
+different thermal statuses, when the CPU was limited for any of them, and
+when the runs of a side drifted in the order they were recorded. `--no-device-stats` skips all of it, and
 `--device <serial>` names the device when several are connected. Nothing
 here needs root or a debuggable app. `dumpsys gfxinfo`, the usual source of
 such numbers, counts only frames drawn by Android's own UI toolkit and

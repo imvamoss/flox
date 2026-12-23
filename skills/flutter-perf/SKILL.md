@@ -153,8 +153,9 @@ it again. Look at:
   display's refresh rate means frames were missed; `report --view device`
   shows in which second. It covers a second or so more than the recording
   does, so do not set `presented_frames` against `frame_count`.
-- A limitation naming a thermal status above 0 means the device was
-  slowing itself down. Let it cool and record again before blaming code.
+- A limitation naming a thermal status above 0, or CPU cores allowed less
+  than their top frequency, means the device was slowing itself down. Let
+  it cool and record again before blaming code.
 
 Each row is one janky frame: `offset_us` is when it began, `build_us` and
 `raster_us` are its two halves, `elapsed_us` is its whole span, and
@@ -329,7 +330,19 @@ flox compare --baseline before --candidate after
 each metric between them, which is the noise a change has to exceed. Any one
 run can be read with `report`, for example `report --view cpu-top
 before/run_2`. Record the two sides close together: a phone that has warmed
-up throttles its CPU and can be half as fast. `--baseline` and `--candidate`
+up throttles its CPU and can be half as fast.
+
+When a limitation says that a metric rose or fell "from run to run", the
+runs drifted: each was slower, or faster, than the one before, more steadily
+than chance orders runs. Their spread is then not noise, and a verdict of
+`compare` built on them can come from the order of recording alone. The
+limitation says what the device did meanwhile (thermal status, skin
+temperature, CPU limit), and each row has `thermal_status`, `skin_c` and
+`cpu_limit_percent` for its run. Wait a few minutes with the screen on and
+the app at rest, then record that side again. If the runs still drift on a
+device that stays cool and unlimited, the app itself is changing between
+runs: the command does not leave it as it found it, or something
+accumulates; say so, and look at `memory`. `--baseline` and `--candidate`
 also take single recordings, repeated once for each.
 
 | Verdict | Meaning |

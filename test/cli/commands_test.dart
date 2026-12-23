@@ -646,6 +646,19 @@ void main() {
               name: {'min': 3000, 'median': 3000, 'max': 3000},
           },
           'janky_frame_percent': {'min': 100, 'median': 100, 'max': 100},
+          'drift': {
+            for (final (metric, value) in [
+              ('build_us.p50', 30000),
+              ('raster_us.p50', 3000),
+            ])
+              metric: {
+                'first': value,
+                'last': value,
+                'change_percent': 0,
+                'direction': 'none',
+                'by_chance_percent': 100,
+              },
+          },
         });
         expect(rows(), hasLength(3));
         expect(rows()[1], {
@@ -1140,6 +1153,7 @@ void main() {
       int? thermalStatus,
       String? deviceModel,
       bool widgetTracing = false,
+      int? cpuLimitPercent,
     }) {
       final directory = Directory(p.join(temp.path, name));
       Recording(
@@ -1149,6 +1163,7 @@ void main() {
           if (thermalStatus != null) 'thermal_status': thermalStatus,
           if (deviceModel != null) 'device_model': deviceModel,
           if (widgetTracing) 'widget_tracing': true,
+          if (cpuLimitPercent != null) 'cpu_limit_percent': cpuLimitPercent,
         },
         createdAt: DateTime.utc(2026, 12, 21),
         recordedDurationUs: 5000000,
@@ -1318,6 +1333,51 @@ void main() {
         'run_10',
       ]);
     });
+
+    test('says when the system held the CPU back for a recording', () async {
+      await compare([
+        '--baseline=${saved('b1', 9000, cpuLimitPercent: 100)}',
+        '--baseline=${saved('b2', 9000)}',
+        '--candidate=${saved('c1', 4000, cpuLimitPercent: 84)}',
+        '--candidate=${saved('c2', 4000, cpuLimitPercent: 53)}',
+      ]);
+      expect(
+        envelope()['limitations'],
+        contains(contains('as little as 53% of their top frequency')),
+      );
+
+      out.clear();
+      await compare([
+        '--baseline=${saved('b3', 9000, cpuLimitPercent: 100)}',
+        '--candidate=${saved('c3', 4000, cpuLimitPercent: 100)}',
+      ]);
+      expect(envelope()['limitations'].toString(), isNot(contains('top freq')));
+    });
+
+    test(
+      'says when the runs of a side drifted as they were recorded',
+      () async {
+        await compare([
+          for (final (index, buildUs) in [5000, 6000, 7000, 8000].indexed)
+            '--baseline=${saved('b$index', buildUs)}',
+          for (final (index, buildUs) in [3000, 1000, 4000, 2000].indexed)
+            '--candidate=${saved('c$index', buildUs)}',
+        ]);
+
+        final limitations = envelope()['limitations'] as List<Object?>;
+        expect(
+          limitations,
+          contains(
+            startsWith(
+              'The baseline runs drifted in the order given: build_us.p50 '
+              'rose from 5000 to 8000 (as steadily as chance orders runs '
+              '8.33% of the time).',
+            ),
+          ),
+        );
+        expect(limitations.join(), isNot(contains('The candidate runs dr')));
+      },
+    );
 
     test('says when one side was recorded on a hotter device', () async {
       await compare([

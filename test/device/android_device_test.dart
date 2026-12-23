@@ -106,6 +106,53 @@ totalFrames = 500
       expect(parseBatteryCelsius(''), isNull);
     });
 
+    test('parseTemperatures takes the hottest of each kind, read now', () {
+      const output = '''
+Thermal Status: 1
+Cached temperatures:
+	Temperature{mValue=99.0, mType=0, mName=BIG, mStatus=0}
+	Temperature{mValue=99.0, mType=3, mName=VIRTUAL-SKIN, mStatus=0}
+HAL Ready: true
+Current temperatures from HAL:
+	Temperature{mValue=53.000004, mType=1, mName=G3D, mStatus=0}
+	Temperature{mValue=56.000004, mType=0, mName=BIG, mStatus=0}
+	Temperature{mValue=55.0, mType=0, mName=MID, mStatus=0}
+	Temperature{mValue=-2.471, mType=-1, mName=USB-MINUS-NEUTRAL, mStatus=0}
+	Temperature{mValue=39.195744, mType=3, mName=VIRTUAL-SKIN, mStatus=1}
+	Temperature{mValue=38.4, mType=2, mName=battery, mStatus=0}
+Current cooling devices from HAL:
+	CoolingDevice{mValue=7, mType=2, mName=thermal-cpufreq-1}
+''';
+
+      expect(parseTemperatures(output), (skin: 39.2, cpu: 56.0, gpu: 53.0));
+      // An older Android lists none; the fixture was saved without them.
+      expect(parseTemperatures(_fixture('thermalservice.txt')), (
+        skin: null,
+        cpu: null,
+        gpu: null,
+      ));
+    });
+
+    test('parseCpuLimits gives each group of cores its allowed share', () {
+      expect(
+        parseCpuLimits(
+          '/sys/devices/system/cpu/cpufreq/policy8 1557000 2914000\n'
+          '/sys/devices/system/cpu/cpufreq/policy0 1425000 1704000\n'
+          '/sys/devices/system/cpu/cpufreq/policy4 2367000 2367000\n',
+        ),
+        [84, 100, 53],
+      );
+      // A device that does not let the shell read them.
+      expect(
+        parseCpuLimits(
+          '/sys/devices/system/cpu/cpufreq/policy0  \n'
+          'cat: policy0/scaling_max_freq: Permission denied\n',
+        ),
+        isNull,
+      );
+      expect(parseCpuLimits(''), isNull);
+    });
+
     test('parseDevices lists the devices that are ready', () {
       expect(
         parseDevices(

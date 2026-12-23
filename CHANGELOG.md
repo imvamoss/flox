@@ -38,6 +38,13 @@
   thread. `report --view device` shows them; `--no-device-stats` skips
   them. `compare` warns when its sides were recorded at different thermal
   statuses.
+- On Android, each recording also keeps the temperatures of the device's
+  surface, CPU and GPU, and the share of its top frequency that the system
+  allowed each group of CPU cores (`cpu_limit_percent`). A recording made
+  under a limit says so, and so does `compare`.
+- `record --repeat` and `compare` say when the runs drifted: when the
+  median build or raster time rose or fell from run to run more steadily
+  than chance orders runs, by a tenth or more.
 - On Android, `memory` adds the memory of the whole process by category
   (`process`), and with `--baseline` what each grew by (`process_delta`).
 - `doctor` says whether `adb` can reach a device.

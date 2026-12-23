@@ -1,10 +1,22 @@
 /// How hot the device was, as it reports itself.
 final class ThermalState {
-  const ThermalState({required this.status, this.batteryCelsius, this.name});
+  const ThermalState({
+    required this.status,
+    this.batteryCelsius,
+    this.skinCelsius,
+    this.cpuCelsius,
+    this.gpuCelsius,
+    this.cpuLimitPercent,
+    this.name,
+  });
 
   factory ThermalState.fromJson(Map<String, Object?> json) => ThermalState(
     status: json['status'] as int,
     batteryCelsius: (json['battery_c'] as num?)?.toDouble(),
+    skinCelsius: (json['skin_c'] as num?)?.toDouble(),
+    cpuCelsius: (json['cpu_c'] as num?)?.toDouble(),
+    gpuCelsius: (json['gpu_c'] as num?)?.toDouble(),
+    cpuLimitPercent: (json['cpu_limit_percent'] as List<Object?>?)?.cast<int>(),
     name: json['name'] as String?,
   );
 
@@ -15,12 +27,31 @@ final class ThermalState {
 
   final double? batteryCelsius;
 
+  /// The temperature of the device's surface as the system estimates it:
+  /// the one its thermal status follows. Android only.
+  final double? skinCelsius;
+
+  /// The hottest of the CPU's sensors, and of the GPU's. They follow the
+  /// load within seconds, where the battery takes minutes. Android only.
+  final double? cpuCelsius;
+  final double? gpuCelsius;
+
+  /// The highest frequency the system allowed each group of CPU cores at
+  /// that moment, as a percentage of the most the group can do, slowest
+  /// group first. Under 100 the system was holding the cores back, which
+  /// is how a warm device slows down. Android only.
+  final List<int>? cpuLimitPercent;
+
   /// The system's own word for [status], where it has one.
   final String? name;
 
   Map<String, Object?> toJson() => {
     'status': status,
     'battery_c': batteryCelsius,
+    if (skinCelsius != null) 'skin_c': skinCelsius,
+    if (cpuCelsius != null) 'cpu_c': cpuCelsius,
+    if (gpuCelsius != null) 'gpu_c': gpuCelsius,
+    if (cpuLimitPercent != null) 'cpu_limit_percent': cpuLimitPercent,
     if (name != null) 'name': name,
   };
 }
@@ -199,6 +230,16 @@ final class DeviceCapture {
   /// The time between the two readings behind [threads]. It contains the
   /// recording and a little on either side.
   final int? threadsIntervalUs;
+
+  /// The smallest share of its top frequency that any group of CPU cores
+  /// was allowed at either end; null when the device did not say.
+  int? get cpuLimitPercent {
+    final limits = [
+      ...?thermalStart?.cpuLimitPercent,
+      ...?thermalEnd?.cpuLimitPercent,
+    ];
+    return limits.isEmpty ? null : limits.reduce((a, b) => a < b ? a : b);
+  }
 
   /// The higher of the thermal statuses at the two ends; null when neither
   /// was read.

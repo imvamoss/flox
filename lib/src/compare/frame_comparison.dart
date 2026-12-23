@@ -1,6 +1,8 @@
 import '../frames/frame_report.dart';
 import '../frames/frame_timing.dart';
+import '../frames/runs_report.dart';
 import '../output/envelope.dart';
+import '../stats.dart';
 
 /// The frame metrics a comparison looks at. Lower is better for all of them.
 const comparedMetrics = [
@@ -143,6 +145,22 @@ Evidence frameComparison({
             'runs (medians $framesAfter and $framesBefore). Their percentiles '
             'describe a different mix of frames, so a small shift in one can '
             'come from that alone.',
+      for (final (side, runs) in [
+        ('baseline', baseline),
+        ('candidate', candidate),
+      ])
+        if ({
+              for (final metric in driftMetrics)
+                if (driftOf([for (final run in runs) run[metric]])
+                    case final drift? when isDrift(drift))
+                  metric: drift,
+            }
+            case final drifts when drifts.isNotEmpty)
+          'The $side runs drifted in the order given: '
+              '${describeDrifts(drifts)}. The device or the app was '
+              'changing while they were recorded, so the two sides may '
+              'differ by when they were recorded as much as by the change '
+              'under test.',
       if (frameCounts.first < 100)
         'The shortest run has ${frameCounts.first} frames. With fewer than '
             '100 frames, p99 is the single slowest frame.',

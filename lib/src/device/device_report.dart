@@ -68,6 +68,7 @@ Map<String, Object?> displayRateSummary(List<DisplayRateSample> samples) {
 List<String> deviceLimitations(DeviceCapture? capture) {
   final stats = capture?.display;
   final thermalStatus = capture?.thermalStatus;
+  final cpuLimit = capture?.cpuLimitPercent;
   final switches = stats?.refreshRateSwitches ?? 0;
   return [
     if (stats != null)
@@ -106,8 +107,17 @@ List<String> deviceLimitations(DeviceCapture? capture) {
               'holding back, so the same code can render slower than on a '
               'cool device.',
       },
+    if (cpuLimit != null && cpuLimit < 100) cpuLimitLimitation(cpuLimit),
   ];
 }
+
+/// What a CPU limit of [percent] means for the numbers beside it.
+String cpuLimitLimitation(int percent) =>
+    'The system allowed some of the CPU cores no more than $percent% of '
+    'their top frequency (cpu_limit_percent). It holds cores back like '
+    'this when the device is warm, '
+    'and in battery saver, so the same code runs slower than on a device '
+    'left free.';
 
 String? _worstName(DeviceCapture capture) =>
     [

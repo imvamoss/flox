@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../device/device_capture.dart';
 import '../device/device_channel.dart';
 import '../device/device_connect.dart';
 import '../device/ios_device.dart';
@@ -237,6 +238,7 @@ final class RecordCommand extends EvidenceCommand {
               recording: p.absolute(take.directory.path),
               metrics: take.report.metrics,
               scenarioElapsedUs: take.scenario!.elapsed.inMicroseconds,
+              device: take.capture,
             ),
         ],
         top: top,
@@ -417,6 +419,8 @@ final class RecordCommand extends EvidenceCommand {
         ...app.provenance,
         ...?device?.provenance,
         if (capture != null) 'thermal_status': capture.thermalStatus,
+        if (capture?.cpuLimitPercent case final limit?)
+          'cpu_limit_percent': limit,
         if (deviceUnavailable != null) 'device_unavailable': deviceUnavailable,
         if (app.startedCpuProfiler) 'cpu_profiler_started': true,
         if (traceWidgets) 'widget_tracing': true,
@@ -446,6 +450,7 @@ final class RecordCommand extends EvidenceCommand {
       directory: into,
       recording: recording,
       scenario: scenario,
+      capture: capture,
       report: frameReport(
         frames: frames,
         refreshRateHz: refreshRateHz,
@@ -534,6 +539,7 @@ final class _Take {
     required this.directory,
     required this.recording,
     required this.scenario,
+    required this.capture,
     required this.report,
   });
 
@@ -542,6 +548,9 @@ final class _Take {
 
   /// Null when nothing was run.
   final ScenarioResult? scenario;
+
+  /// Null when the device's own statistics were not read.
+  final DeviceCapture? capture;
   final Evidence report;
 }
 

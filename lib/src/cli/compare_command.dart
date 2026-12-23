@@ -185,6 +185,18 @@ final class CompareCommand extends EvidenceCommand {
               '(${(statuses.toList()..sort()).join(', ')}). A device that '
               'limits its own speed renders slower whatever the code, so '
               'record both sides again on a cool device.',
+        if ([
+              for (final r in recordings)
+                if (r.provenance['cpu_limit_percent'] case final int limit)
+                  limit,
+            ]
+            case final limits when limits.any((limit) => limit < 100))
+          'Some recordings were made while the system allowed CPU cores '
+              'as little as ${limits.reduce((a, b) => a < b ? a : b)}% of '
+              'their top frequency (cpu_limit_percent), as it does on a '
+              'warm device. The limit moves from minute to minute, so the '
+              'two sides did not run at the same speed whatever the code. '
+              'Record both again on a device that has rested.',
         if (recordings.any((r) => r.widgetTracing))
           'Some of these recordings were made with --trace-widgets. The '
               'tracing takes the UI thread time that depends on how many '
