@@ -4,6 +4,9 @@
 
 - `doctor` checks the Flutter tool, the connected devices and the running app.
 - `launch` runs the app in profile mode and publishes its VM Service URI.
+- `attach --package <id>` does the same for a profile build already
+  installed on an Android device, without building: it starts the app when
+  needed, finds its VM Service in the device's log and forwards the port.
 - `record` saves the frame timings of a running profile build and reports
   build and raster percentiles, frames over budget and the worst frames. It
   refuses debug builds.

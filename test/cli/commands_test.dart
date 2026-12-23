@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flox/src/cli/attach_command.dart';
 import 'package:flox/src/cli/compare_command.dart';
 import 'package:flox/src/cli/doctor_command.dart';
 import 'package:flox/src/cli/launch_command.dart';
@@ -871,6 +872,123 @@ void main() {
 
       expect(exitCode, 64);
       expect(error()['code'], 'INVALID_INPUT');
+    });
+  });
+
+  group('attach', () {
+    final asked = <(String, String?, bool)>[];
+    setUp(asked.clear);
+
+    Future<int> attach(
+      List<String> arguments, {
+      bool started = false,
+      BuildMode buildMode = BuildMode.profile,
+      Failure? failure,
+      FakeApp? app,
+    }) {
+      return FloxRunner(
+        out: out,
+        err: StringBuffer(),
+        commands: [
+          AttachCommand(
+            out,
+            connect: (uri) async {
+              expect(uri, Uri.parse('http://127.0.0.1:55076/token=/'));
+              return app ?? FakeApp(buildMode: buildMode);
+            },
+            attach: ({required package, serial, restart = false}) async {
+              asked.add((package, serial, restart));
+              if (failure != null) throw failure;
+              return (
+                serial: 'PHONE',
+                pid: 3428,
+                uri: Uri.parse('http://127.0.0.1:55076/token=/'),
+                devicePort: 42367,
+                hostPort: 55076,
+                started: started,
+              );
+            },
+          ),
+        ],
+      ).execute([
+        'attach',
+        '--uri-file=${p.join(temp.path, 'flox', 'uri')}',
+        ...arguments,
+      ]);
+    }
+
+    File uriFile() => File(p.join(temp.path, 'flox', 'uri'));
+
+    test('leaves the URI where the other commands look for it', () async {
+      final app = FakeApp();
+      expect(await attach(['--package=com.example.app'], app: app), 0);
+
+      expect(asked, [('com.example.app', null, false)]);
+      expect(app.closed, isTrue);
+      expect(
+        resolveServiceUri(uriFile: uriFile().path),
+        Uri.parse('http://127.0.0.1:55076/token=/'),
+      );
+      expect(envelope()['operation'], 'attach');
+      expect(metrics(), {
+        'package': 'com.example.app',
+        'pid': 3428,
+        'started': false,
+        'build_mode': 'profile',
+        'device_port': 42367,
+        'host_port': 55076,
+        'uri_file': uriFile().absolute.path,
+      });
+      expect(envelope()['limitations'], [
+        contains('adb forward --remove tcp:55076'),
+      ]);
+    });
+
+    test('passes the device and the restart on', () async {
+      await attach([
+        '--package=com.example.app',
+        '--device=PHONE',
+        '--restart',
+      ], started: true);
+
+      expect(asked, [('com.example.app', 'PHONE', true)]);
+      expect(metrics()['started'], isTrue);
+      expect(
+        envelope()['limitations'],
+        contains(startsWith('flox started the app')),
+      );
+    });
+
+    test('says when the app is a debug build', () async {
+      await attach(['--package=com.example.app'], buildMode: BuildMode.debug);
+
+      expect(metrics()['build_mode'], 'debug');
+      expect(
+        envelope()['limitations'],
+        contains(startsWith('This is a debug build')),
+      );
+    });
+
+    test('a failure leaves no URI of an earlier app behind', () async {
+      uriFile()
+        ..createSync(recursive: true)
+        ..writeAsStringSync('http://127.0.0.1:1/old=/');
+
+      const failure = Failure(
+        FailureCode.unavailableCapability,
+        'The app is running, but its line is gone.',
+        remediation: 'Run this again with --restart.',
+      );
+      expect(await attach(['--package=com.example.app'], failure: failure), 69);
+
+      expect(error()['remediation'], 'Run this again with --restart.');
+      expect(uriFile().existsSync(), isFalse);
+    });
+
+    test('needs the package', () async {
+      expect(await attach([]), 64);
+      expect(error()['message'], 'attach needs --package.');
+      expect(asked, isEmpty);
     });
   });
 

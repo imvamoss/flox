@@ -47,6 +47,7 @@ an Android device, or an iPhone or iPad with Developer Mode on.
 ```console
 flox doctor                          # Flutter, devices, running app
 flox launch -- --flavor dev          # profile build; stays in the foreground
+flox attach --package com.example.app  # or an app already installed (Android)
 flox record --duration 15s           # in another terminal, while you use the app
 flox record --run ./scroll.sh        # or let a script use the app
 flox report --view cpu-top <recording>
@@ -59,6 +60,18 @@ flox memory --out before.json        # then: memory --baseline before.json
 It leaves the VM Service URI in `.dart_tool/flox/vm_service_uri`, where
 `record` and `doctor` find it. To measure an app you started yourself, pass
 `--uri` with the URI that `flutter run --profile` printed.
+
+`attach` does without the build: it takes a profile build that is already
+installed on an Android device, by its application id, starts it when it is
+not running, forwards its VM Service port with `adb` and leaves the URI in
+the same file. On a Pixel 8 the example app was started and attached in
+about a second. An app that is already running is left alone, and found
+only while the line it wrote at its start is still in the device's log.
+That log is small (256 KiB on that phone), so after a while the line is
+gone; `attach` then says so and takes `--restart`,
+which stops the app and starts it again. The app then shows its first
+screen and has lost what it had in memory, so use the app up to the screen
+you want before recording. There is nothing like it for iOS yet.
 
 `record` saves the frame timings, the CPU samples and the timeline events of
 the recording window, then prints the frame report and the recording's

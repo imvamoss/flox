@@ -82,8 +82,23 @@ void main() {
   test('the commands shared with the command line all become tools', () {
     expect(
       commandTools(evidenceCommands, allowRun: false).map((tool) => tool.name),
-      ['compare', 'doctor', 'memory', 'record', 'report', 'startup'],
+      ['attach', 'compare', 'doctor', 'memory', 'record', 'report', 'startup'],
     );
+  });
+
+  test('an option the command cannot do without is required', () {
+    final attach = commandTools(
+      evidenceCommands,
+      allowRun: false,
+    ).firstWhere((tool) => tool.name == 'attach');
+
+    expect(attach.inputSchema['required'], ['package']);
+    expect((attach.inputSchema['properties'] as Map<String, Object?>).keys, [
+      'package',
+      'device',
+      'restart',
+      'uri_file',
+    ]);
   });
 
   test('describes each option as an argument', () {

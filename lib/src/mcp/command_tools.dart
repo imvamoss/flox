@@ -149,8 +149,13 @@ McpTool _commandTool(
         for (final MapEntry(:key, value: option) in options.entries)
           key: _schema(option),
       },
-      if (positional != null && positional.required)
-        'required': [positional.name],
+      if ([
+            if (positional != null && positional.required) positional.name,
+            for (final MapEntry(:key, value: option) in options.entries)
+              if (option.mandatory) key,
+          ]
+          case final required when required.isNotEmpty)
+        'required': required,
       'additionalProperties': false,
     },
     call: (arguments) async {

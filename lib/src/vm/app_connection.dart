@@ -443,8 +443,9 @@ String _readUriFile(String path) {
       FailureCode.unavailableCapability,
       'No running app was found: $path does not exist.',
       remediation:
-          'Start the app with `flox launch`, or pass the URI that '
-          '`flutter run --profile` printed as --uri.',
+          'Start the app with `flox launch`, attach to one installed on '
+          'an Android device with `flox attach --package <id>`, or pass '
+          'the URI that `flutter run --profile` printed as --uri.',
     );
   }
 }

@@ -69,11 +69,24 @@ already has `flutter run --profile` going, pass the URI it printed to later
 commands with `--uri` instead.
 
 A profile build that is already installed on an Android device needs no
-build either. Open it, find the line `The Dart VM service is listening on
-http://127.0.0.1:<port>/...` in `adb logcat -d -s flutter`, run
-`adb forward tcp:<port> tcp:<port>`, and pass that URI as `--uri`. Such an
-app has its CPU profiler off; `record` switches it on for the recording and
-off again after it, and the frame report says so.
+build:
+
+```console
+flox attach --package <application id>
+```
+
+It starts the app when it is not running, forwards its VM Service port and
+writes the same file as `launch`, in about a second. When the app is
+already running, `attach` leaves it alone, and may fail saying that the
+line with the address is no longer in the device's log: that happens once
+the app has run for a while. `--restart` then stops and starts the
+app, which loses its state, a login for instance. Ask the user before
+restarting an app they are in the middle of using. After a start by
+`attach` the app shows its first screen: have the user, or the `--run`
+command, bring it to the screen to measure. A release build has no VM
+Service and cannot be attached to. Such an app has its CPU profiler off;
+`record` switches it on for the recording and off again after it, and the
+frame report says so.
 
 ### 2. Record the slow interaction
 
