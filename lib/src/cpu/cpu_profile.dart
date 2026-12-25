@@ -25,6 +25,19 @@ final class CpuFunction {
 
   final int? line;
 
+  /// Code without symbols is named after the library file and an offset,
+  /// with the file's whole path on the device.
+  static final _unsymbolized = RegExp(r'^\[Native\] .*/([^/]+)$');
+
+  /// [name] as the VM gives it, without the directory: that is where this
+  /// install happens to live on the device.
+  static String displayName(String name) => switch (_unsymbolized.firstMatch(
+    name,
+  )) {
+    final match? => '[Native] ${match[1]}',
+    null => name,
+  };
+
   Map<String, Object?> toJson() => {
     'name': name,
     'kind': kind,
@@ -50,6 +63,7 @@ final class CpuProfile {
     required this.samplePeriodUs,
     required this.functions,
     required this.samples,
+    this.untimedStackless = 0,
   });
 
   /// Reads the JSON of a VM Service `CpuSamples` response.
@@ -93,11 +107,16 @@ final class CpuProfile {
           (sample['s'] as List<Object?>).cast<int>(),
         ),
     ],
+    untimedStackless: json['untimed_stackless'] as int? ?? 0,
   );
 
   final int samplePeriodUs;
   final List<CpuFunction> functions;
   final List<CpuSample> samples;
+
+  /// Samples without a stack that the VM counted and did not list, so that
+  /// their time is not known. They are not in [samples].
+  final int untimedStackless;
 
   Map<String, Object?> toJson() => {
     'sample_period_us': samplePeriodUs,
@@ -106,6 +125,7 @@ final class CpuProfile {
       for (final sample in samples)
         {'t': sample.timestampUs, 's': sample.stack},
     ],
+    if (untimedStackless > 0) 'untimed_stackless': untimedStackless,
   };
 
   static CpuFunction _function(Map<String, Object?> profileFunction) {
@@ -120,18 +140,10 @@ final class CpuProfile {
     );
   }
 
-  /// Code without symbols is named after the library file and an offset,
-  /// with the file's whole path on the device.
-  static final _unsymbolized = RegExp(r'^\[Native\] .*/([^/]+)$');
-
   static String _qualifiedName(Map<String, Object?> function) {
-    final rawName = function['name'] as String? ?? '<unknown>';
-    // Keep the file name: the directory is where this install happens to
-    // live on the device.
-    final name = switch (_unsymbolized.firstMatch(rawName)) {
-      final match? => '[Native] ${match[1]}',
-      null => rawName,
-    };
+    final name = CpuFunction.displayName(
+      function['name'] as String? ?? '<unknown>',
+    );
     final owner = function['owner'] as Map<String, Object?>?;
     return switch (owner?['type']) {
       // A mixin application is named after everything it combines, as in

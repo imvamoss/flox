@@ -131,6 +131,7 @@ final class ReportCommand extends EvidenceCommand {
         timelineReads: recording.timelineReads,
         scenarioCutShort: recording.scenarioCutShort,
         cpuProfilerStarted: recording.cpuProfilerStarted,
+        cpuSamplesUnavailable: recording.cpuSamplesUnavailable,
         widgetTracing: recording.widgetTracing,
         device: device?.$1,
         deviceUnavailable: recording.deviceUnavailable,

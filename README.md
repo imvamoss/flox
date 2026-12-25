@@ -314,20 +314,37 @@ with it says so in its frame report. Do not mix the two kinds in one
 flox record --run ./scroll.sh --repeat 4 --no-cpu-samples --out before
 ```
 
-Reading the CPU samples is the slow part of ending a recording. The app
-sends every function it holds with them, sampled or not: the example app
-sent 12,700 functions in 16 MB for a recording in which 760 of them had a
-sample. On a Galaxy A06 that took 1.7 seconds, and the app's UI thread stood
-still for 0.6 to 0.7 of them. The cost grows with the number of functions in
-the app, not with the length of the recording.
+Reading the CPU samples is the slow part of ending a recording: the app
+goes through every function it holds, sampled or not, and its UI thread
+stands still meanwhile. The cost grows with the amount of Dart code in the
+app, not with the length of the recording.
+
+flox asks the VM for the samples as a Perfetto trace
+(`getPerfettoCpuSamples`), in which a function is a name and a number, and
+then looks up the file and line of the sampled functions alone. The older
+`getCpuSamples` describes every function of the program at length; flox uses
+it only when the VM has no other. Reading 3 seconds of samples from
+generated apps, in profile mode on a Linux desktop:
+
+| Dart code (`libapp.so`) | `getCpuSamples` | flox |
+| --- | --- | --- |
+| 28 MB | 8.8 s, 158 MB | 1.1 s, 4 MB |
+| 51 MB | 16.6 s, 303 MB | 1.8 s, 7 MB |
+| 97 MB | 43.4 s, 594 MB | 3.4 s, 14 MB |
+
+The app gathers its answer in the memory of the device: 1.4 GB more for the
+largest of these with `getCpuSamples`, 0.7 GB with the trace. A device short
+of memory can stop an app for that. The recording then keeps its frames and
+its timeline, and says why it has no CPU samples.
+
+In the cpu views, a closure has the line of the member it is written in.
 
 It happens after the window has closed, so the frame metrics are not
 affected. A recording keeps how long it took
 (`provenance.cpu_samples_read_us`), and from three seconds on a limitation
 says so.
 
-`--no-cpu-samples` skips the read: the same scripted scroll then took
-6.5 seconds a recording instead of 8.2. The CPU profiler is not switched on
+`--no-cpu-samples` skips the read. The CPU profiler is not switched on
 either, in an app that has it off. The cpu views of `report` do not work on
 such a recording, and say why. Use it for runs that only `compare` will
 read, which looks at the frames alone.
@@ -726,7 +743,8 @@ heap, which a large app takes seconds to write.
 The example's `/blocked-ui` screen holds the UI thread in `sleep`: a
 recording started during a 15-second block was refused after 10 seconds,
 and one that a 3-minute block outlasted failed 2 minutes after its window
-closed.
+closed. When only the CPU samples are still to be read, the recording is
+saved without them.
 
 A block that ends inside the recording does not fail it. The frame report
 names it instead, under [UI thread stalls](#ui-thread-stalls).

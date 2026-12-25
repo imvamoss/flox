@@ -594,6 +594,50 @@ void main() {
       });
     });
 
+    test('an app lost over its CPU samples leaves the rest', () async {
+      final app = FakeApp(
+          frames_: [frame(1, startUs: 2000)],
+          timeline: const [],
+        )
+        ..cpuFailure = const Failure(
+          FailureCode.unavailableCapability,
+          'The connection to the app closed.',
+        );
+
+      expect(await record(app), 0);
+
+      final saved = Recording.open(Directory(p.join(temp.path, 'rec')));
+      expect(saved.has(ArtifactRole.cpu), isFalse);
+      expect(saved.has(ArtifactRole.timeline), isTrue);
+      expect(saved.frames().$1, hasLength(1));
+      expect(app.closed, isTrue);
+      final note = contains(
+        startsWith(
+          'This recording has no CPU samples. When they were read: The '
+          'connection to the app closed.',
+        ),
+      );
+      expect(envelope()['limitations'], note);
+
+      Future<int> report(String view) {
+        out.clear();
+        return FloxRunner(
+          out: out,
+          err: StringBuffer(),
+          commands: [ReportCommand(out)],
+        ).execute(['report', '--view=$view', p.join(temp.path, 'rec')]);
+      }
+
+      expect(await report('frames'), 0);
+      expect(envelope()['limitations'], note);
+      expect(await report('cpu-top'), 66);
+      expect(
+        (envelope()['error'] as Map<String, Object?>)['message'],
+        'This recording has no CPU samples. When they were read: The '
+        'connection to the app closed.',
+      );
+    });
+
     test('keeps how long the CPU samples took to read', () async {
       final app = FakeApp(
         frames_: [frame(1, startUs: 2000)],

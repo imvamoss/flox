@@ -44,6 +44,7 @@ Evidence frameReport({
   bool scenarioCutShort = false,
   bool cpuProfilerStarted = false,
   int? cpuSamplesReadUs,
+  String? cpuSamplesUnavailable,
   bool widgetTracing = false,
   DeviceCapture? device,
   String? deviceUnavailable,
@@ -165,6 +166,12 @@ Evidence frameReport({
             '`flutter run` did not start. It was switched on for this '
             'recording and off again after it.',
       if (slowCpuSamplesRead(cpuSamplesReadUs) case final note?) note,
+      if (cpuSamplesUnavailable != null)
+        'This recording has no CPU samples. When they were read: '
+            '$cpuSamplesUnavailable The frames and the timeline had been '
+            'read by then. A device short of memory can stop a large app '
+            'while it gathers its samples; `record --no-cpu-samples` leaves '
+            'them out.',
       if (scenarioCutShort)
         'The --run command was still running when the recording reached '
             '--duration, and was stopped there.',
