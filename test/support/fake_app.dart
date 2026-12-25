@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flox/src/cpu/cpu_profile.dart';
 import 'package:flox/src/frames/frame_timing.dart';
 import 'package:flox/src/memory/memory_snapshot.dart';
+import 'package:flox/src/output/envelope.dart';
 import 'package:flox/src/vm/app_connection.dart';
 
 /// An [AppConnection] that replays [frames] as soon as it is listened to.
@@ -47,6 +48,9 @@ final class FakeApp implements AppConnection {
   final int? clockStepUs;
   int _clockReads = 0;
   final CpuProfile? cpu;
+
+  /// What [cpuProfile] throws, for an app lost over its CPU samples.
+  Failure? cpuFailure;
   final List<Map<String, Object?>>? timeline;
   bool closed = false;
 
@@ -96,6 +100,7 @@ final class FakeApp implements AppConnection {
     required int endUs,
   }) async {
     calls.add('cpuProfile');
+    if (cpuFailure case final failure?) throw failure;
     return cpu;
   }
 

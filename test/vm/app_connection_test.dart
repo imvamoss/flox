@@ -6,6 +6,8 @@ import 'package:flox/src/output/envelope.dart';
 import 'package:flox/src/vm/app_connection.dart';
 import 'package:test/test.dart';
 
+import '../support/perfetto_trace.dart';
+
 /// A VM Service that answers as a Flutter app in profile mode does, until
 /// a test stops it.
 final class _FakeVm {
@@ -24,7 +26,10 @@ final class _FakeVm {
         vm.asked.add(method);
         if (!vm.answering) return;
         if (vm.uiThreadBlocked && _byApp.contains(method)) return;
-        final result = vm._answer(method);
+        final result =
+            vm.answers[(method, _argument(call))] ??
+            vm.answers[(method, null)] ??
+            vm._answer(method);
         socket.add(
           jsonEncode({
             'jsonrpc': '2.0',
@@ -47,6 +52,13 @@ final class _FakeVm {
   /// Every method asked for, in order.
   final asked = <String>[];
 
+  /// Answers of a test's own, by method and, where that is not enough, by
+  /// the id of the object asked for.
+  final answers = <(String, String?), Map<String, Object?>>{};
+
+  static String? _argument(Map<String, Object?> call) =>
+      (call['params'] as Map<String, Object?>?)?['objectId'] as String?;
+
   /// False for an app its system has stopped: it reads and says nothing.
   bool answering = true;
 
@@ -58,6 +70,7 @@ final class _FakeVm {
     'getIsolate',
     'clearCpuSamples',
     'getCpuSamples',
+    'getPerfettoCpuSamples',
     'getAllocationProfile',
     'ext.flutter.profileWidgetBuilds',
   };
@@ -238,7 +251,7 @@ void main() {
     final watch = Stopwatch()..start();
     await expectLater(
       app.cpuProfile(startUs: 0, endUs: 1),
-      lost('`getCpuSamples` got no answer within 400 ms'),
+      lost('`getPerfettoCpuSamples` got no answer within 400 ms'),
     );
     expect(watch.elapsed, greaterThan(const Duration(milliseconds: 350)));
     await app.close();
@@ -257,8 +270,8 @@ void main() {
             (f) => f.message,
             'message',
             'The app is running, but its UI thread does not answer: '
-                '`getCpuSamples` got no answer within 400 ms, while the VM '
-                'of the app still answers.',
+                '`getPerfettoCpuSamples` got no answer within 400 ms, while '
+                'the VM of the app still answers.',
           )
           .having(
             (f) => f.remediation,
@@ -311,6 +324,239 @@ void main() {
       );
     },
   );
+
+  group('CPU samples', () {
+    Map<String, Object?> perfetto({int? sampleCount}) => {
+      'type': 'PerfettoCpuSamples',
+      'samplePeriod': 1000,
+      'maxStackDepth': 128,
+      'sampleCount': sampleCount ?? 1,
+      'timeOriginMicros': 10,
+      'timeExtentMicros': 1,
+      'pid': 42,
+      'samples': base64Encode(
+        perfettoTrace(
+          functions: const [
+            ('Tile.build.<anonymous closure>', 'file:///me/lib/tile.dart'),
+            ('Tile.build', 'file:///me/lib/tile.dart'),
+            ('helper', 'file:///me/lib/part.dart'),
+            ('Ticker.tick', 'file:///me/lib/ticker.dart'),
+            ('new Tile.wide', 'file:///me/lib/tile.dart'),
+            ('[Native] /data/app/x==/lib/arm64/libapp.so+0x1f', null),
+            ('<unknown Dart function>', null),
+          ],
+          samples: const [
+            (timestampUs: 10, stack: [5, 0, 1, 2, 3, 4, 6]),
+          ],
+        ),
+      ),
+    };
+
+    Map<String, Object?> function(String name, String uri, int line) => {
+      'type': '@Function',
+      'id': 'functions/$name',
+      'name': name,
+      'static': false,
+      'const': false,
+      'location': {
+        'type': 'SourceLocation',
+        'tokenPos': -1,
+        'line': line,
+        'script': {'type': '@Script', 'id': 'scripts/$uri', 'uri': uri},
+      },
+    };
+
+    Map<String, Object?> ref(String type, String id, [String? uri]) => {
+      'type': type,
+      'id': id,
+      'name': id.split('/').last,
+      if (uri != null) 'uri': uri,
+    };
+
+    /// `tile.dart` with a part, and a mixin compiled into the library that
+    /// the compiler has for them.
+    void describe(_FakeVm vm) {
+      vm.answers.addAll({
+        ('getIsolate', null): {
+          ...vm._answer('getIsolate')!,
+          'libraries': [
+            ref('@Library', 'libraries/1', 'package:app/tile.dart'),
+            ref('@Library', 'libraries/2', 'package:app/ticker.dart'),
+            ref('@Library', 'libraries/3', 'dart:mixin_deduplication'),
+            ref('@Library', 'libraries/4', 'package:app/unsampled.dart'),
+          ],
+        },
+        ('getPerfettoCpuSamples', null): perfetto(),
+        ('lookupPackageUris', null): {
+          'type': 'UriList',
+          'uris': [
+            'package:app/tile.dart',
+            'package:app/part.dart',
+            'package:app/ticker.dart',
+          ],
+        },
+        ('getScripts', null): {
+          'type': 'ScriptList',
+          'scripts': [
+            ref('@Script', 'scripts/part', 'package:app/part.dart'),
+            ref('@Script', 'scripts/tile', 'package:app/tile.dart'),
+          ],
+        },
+        ('getObject', 'scripts/part'): {
+          ...ref('Script', 'scripts/part', 'package:app/part.dart'),
+          'library': ref('@Library', 'libraries/1', 'package:app/tile.dart'),
+        },
+        ('getObject', 'libraries/1'): {
+          ...ref('Library', 'libraries/1', 'package:app/tile.dart'),
+          'dependencies': <Object?>[],
+          'functions': [function('helper', 'package:app/part.dart', 5)],
+          'classes': [
+            ref('@Class', 'classes/Tile'),
+            ref('@Class', 'classes/Unsampled'),
+          ],
+        },
+        ('getObject', 'libraries/2'): {
+          ...ref('Library', 'libraries/2', 'package:app/ticker.dart'),
+          'dependencies': <Object?>[],
+          'functions': <Object?>[],
+          'classes': <Object?>[],
+        },
+        ('getObject', 'libraries/3'): {
+          ...ref('Library', 'libraries/3', 'dart:mixin_deduplication'),
+          'dependencies': <Object?>[],
+          'functions': <Object?>[],
+          'classes': [ref('@Class', 'classes/_Mixin1&State&Ticker')],
+        },
+        ('getObject', 'classes/Tile'): {
+          ...ref('Class', 'classes/Tile'),
+          'functions': [
+            function('build', 'package:app/tile.dart', 12),
+            function('Tile.wide', 'package:app/tile.dart', 3),
+            function('unsampled', 'package:app/tile.dart', 99),
+          ],
+        },
+        ('getObject', 'classes/_Mixin1&State&Ticker'): {
+          ...ref('Class', 'classes/_Mixin1&State&Ticker'),
+          'functions': [function('tick', 'package:app/ticker.dart', 21)],
+        },
+      });
+    }
+
+    test(
+      'asks for the small answer, and looks up only what it needs',
+      () async {
+        final vm = await _FakeVm.start();
+        describe(vm);
+        final app = await connect(vm);
+
+        final profile = (await app.cpuProfile(startUs: 0, endUs: 100))!;
+
+        expect(
+          [for (final f in profile.functions) (f.name, f.kind, f.uri, f.line)],
+          [
+            ('[Native] libapp.so+0x1f', 'Native', null, null),
+            // A closure is found by the member it is written in.
+            (
+              'Tile.build.<anonymous closure>',
+              'Dart',
+              'package:app/tile.dart',
+              12,
+            ),
+            ('Tile.build', 'Dart', 'package:app/tile.dart', 12),
+            ('helper', 'Dart', 'package:app/part.dart', 5),
+            ('Ticker.tick', 'Dart', 'package:app/ticker.dart', 21),
+            ('new Tile.wide', 'Dart', 'package:app/tile.dart', 3),
+            ('<unknown Dart function>', 'Collected', null, null),
+          ],
+        );
+        expect(profile.samplePeriodUs, 1000);
+        expect(profile.samples.single.timestampUs, 10);
+        expect(profile.untimedStackless, 0);
+        expect(vm.asked, isNot(contains('getCpuSamples')));
+        // Three libraries, two classes and the script of the part.
+        expect(vm.asked.where((method) => method == 'getObject'), hasLength(6));
+        await app.close();
+      },
+    );
+
+    test('counts the samples the VM left out for having no stack', () async {
+      final vm = await _FakeVm.start();
+      describe(vm);
+      vm.answers[('getPerfettoCpuSamples', null)] = perfetto(sampleCount: 4);
+      final app = await connect(vm);
+
+      final profile = (await app.cpuProfile(startUs: 0, endUs: 100))!;
+
+      expect(profile.untimedStackless, 3);
+      await app.close();
+    });
+
+    test('keeps the samples when nothing can be looked up', () async {
+      final vm = await _FakeVm.start();
+      vm.answers[('getPerfettoCpuSamples', null)] = perfetto();
+      final app = await connect(vm);
+
+      final profile = (await app.cpuProfile(startUs: 0, endUs: 100))!;
+
+      expect(profile.functions[1].name, 'Tile.build.<anonymous closure>');
+      expect(profile.functions[1].kind, 'Dart');
+      // Not the path on the machine that built the app.
+      expect(profile.functions.map((f) => f.uri), everyElement(isNull));
+      await app.close();
+    });
+
+    test('keeps the samples when an answer about them is unreadable', () async {
+      final vm = await _FakeVm.start();
+      describe(vm);
+      vm.answers[('getObject', 'libraries/1')] = {
+        'type': 'Library',
+        'id': 'libraries/1',
+      };
+      final app = await connect(vm);
+
+      final profile = (await app.cpuProfile(startUs: 0, endUs: 100))!;
+
+      expect([
+        for (final f in profile.functions) (f.name, f.line),
+      ], containsAll([('Tile.build', null), ('Ticker.tick', 21)]));
+      await app.close();
+    });
+
+    test('falls back to getCpuSamples', () async {
+      for (final answer in [
+        // A VM without Perfetto refuses; one from the future may write
+        // what flox cannot read.
+        null,
+        {
+          ...perfetto(),
+          'samples': base64Encode(const [0xff]),
+        },
+        {...perfetto(), 'samples': 'not base64!'},
+      ]) {
+        final vm = await _FakeVm.start();
+        if (answer != null) {
+          vm.answers[('getPerfettoCpuSamples', null)] = answer;
+        }
+        vm.answers[('getCpuSamples', null)] = {
+          'type': 'CpuSamples',
+          'samplePeriod': 250,
+          'maxStackDepth': 128,
+          'sampleCount': 0,
+          'timeOriginMicros': 0,
+          'timeExtentMicros': 1,
+          'pid': 42,
+          'functions': <Object?>[],
+          'samples': <Object?>[],
+        };
+        final app = await connect(vm);
+
+        final profile = await app.cpuProfile(startUs: 0, endUs: 100);
+
+        expect(profile!.samplePeriodUs, 250);
+        await app.close();
+      }
+    });
+  });
 
   test('an app that exits is lost', () async {
     final vm = await _FakeVm.start();

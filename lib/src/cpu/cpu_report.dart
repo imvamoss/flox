@@ -271,16 +271,20 @@ Evidence cpuCallersReport({
   );
 }
 
-/// How many samples in [window] have no stack.
-int _stacklessIn(CpuProfile profile, int clockStartUs, Window? window) =>
-    profile.samples
-        .where(
-          (sample) =>
-              sample.stack.isEmpty &&
-              (window == null ||
-                  window.contains(sample.timestampUs - clockStartUs)),
-        )
-        .length;
+/// How many samples in [window] have no stack; null when some have no known
+/// time either, and may lie inside the window or outside.
+int? _stacklessIn(CpuProfile profile, int clockStartUs, Window? window) {
+  if (window != null && profile.untimedStackless > 0) return null;
+  return profile.untimedStackless +
+      profile.samples
+          .where(
+            (sample) =>
+                sample.stack.isEmpty &&
+                (window == null ||
+                    window.contains(sample.timestampUs - clockStartUs)),
+          )
+          .length;
+}
 
 /// The samples in [window] that have a stack. The VM occasionally records a
 /// sample without one; it cannot be attributed to any function.

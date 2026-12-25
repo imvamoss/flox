@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:vm_service/utils.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../cpu/cpu_profile.dart';
+import '../cpu/perfetto_samples.dart';
 import '../frames/frame_timing.dart';
 import '../memory/memory_snapshot.dart';
 import '../output/envelope.dart';
+import 'function_locations.dart';
 
 enum BuildMode { debug, profile }
 
@@ -621,18 +625,58 @@ final class VmServiceAppConnection implements AppConnection {
     required int endUs,
   }) async {
     try {
-      final samples = await _ask(
-        'getCpuSamples',
-        () => _service.getCpuSamples(_isolateId, startUs, endUs - startUs),
-        long: true,
-        byApp: true,
+      final int samplePeriodUs;
+      final int sampleCount;
+      final PerfettoSamples perfetto;
+      try {
+        final answer = await _ask(
+          'getPerfettoCpuSamples',
+          () => _service.getPerfettoCpuSamples(
+            _isolateId,
+            timeOriginMicros: startUs,
+            timeExtentMicros: endUs - startUs,
+          ),
+          long: true,
+          byApp: true,
+        );
+        samplePeriodUs = answer.samplePeriod!;
+        sampleCount = answer.sampleCount!;
+        perfetto = PerfettoSamples.decode(base64Decode(answer.samples!));
+      } on Failure {
+        rethrow;
+      } on Object {
+        // A VM built without Perfetto, or a trace that is not understood.
+        return await _cpuProfileFromJson(startUs, endUs);
+      }
+      final locations = FunctionLocations(
+        _service,
+        _isolateId,
+        <T>(method, send) => _ask(method, send, long: true, byApp: true),
       );
-      return CpuProfile.fromVmService(samples.json!);
+      return CpuProfile(
+        samplePeriodUs: samplePeriodUs,
+        functions: await locations.locate(perfetto.functions),
+        samples: perfetto.samples,
+        untimedStackless: max(0, sampleCount - perfetto.samples.length),
+      );
     } on Failure {
       rethrow;
     } on Exception {
       return null;
     }
+  }
+
+  /// The same samples the older way. The VM describes every function of the
+  /// program in its answer: hundreds of megabytes for a large app, gathered
+  /// in the memory of the device.
+  Future<CpuProfile> _cpuProfileFromJson(int startUs, int endUs) async {
+    final samples = await _ask(
+      'getCpuSamples',
+      () => _service.getCpuSamples(_isolateId, startUs, endUs - startUs),
+      long: true,
+      byApp: true,
+    );
+    return CpuProfile.fromVmService(samples.json!);
   }
 
   @override

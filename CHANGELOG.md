@@ -16,6 +16,11 @@
   `--no-cpu-samples` leaves the samples out, for runs that only `compare`
   reads: the app stands still while it hands them over, for seconds in a
   large app. A recording keeps how long that took (`cpu_samples_read_us`).
+- The CPU samples are read as a Perfetto trace, which is some forty times
+  smaller than the answer to `getCpuSamples` and takes the app half the
+  memory: a large app could be too slow to answer, or be stopped by its
+  device. An app that is lost all the same leaves a recording with its
+  frames and its timeline, which says why it has no CPU samples.
 - `report` reads a saved recording. Views: `frames`, `cpu-packages`,
   `cpu-top`, `cpu-callers` and `slices`; `--window` limits the CPU and slice
   views to a time span.

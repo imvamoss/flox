@@ -229,6 +229,28 @@ void main() {
       expect(evidence.complete, isTrue);
     });
 
+    test('counts samples without a stack or a time, where it can', () {
+      final profile = CpuProfile.fromJson(
+        CpuProfile(
+          samplePeriodUs: _profile.samplePeriodUs,
+          functions: _profile.functions,
+          samples: _profile.samples,
+          untimedStackless: 4,
+        ).toJson(),
+      );
+      Object? stackless(Window? window) =>
+          cpuTopReport(
+            profile: profile,
+            clockStartUs: 1000,
+            top: 0,
+            window: window,
+          ).metrics['samples_without_stack'];
+
+      expect(stackless(null), 5);
+      // They may lie inside the window or outside.
+      expect(stackless(const Window(0, 2000)), isNull);
+    });
+
     test('can rank by inclusive samples', () {
       final evidence = report(sort: CpuSort.inclusive);
 
