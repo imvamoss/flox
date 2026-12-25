@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
+import '../cpu/cpu_profile.dart';
 import '../device/device_capture.dart';
 import '../device/device_channel.dart';
 import '../device/device_connect.dart';
@@ -438,10 +439,17 @@ final class RecordCommand extends EvidenceCommand {
       // The app lists every function it holds with its samples, and its
       // UI thread stands still meanwhile.
       final cpuRead = Stopwatch()..start();
-      final cpu =
-          hasClock && cpuSamples
-              ? await app.cpuProfile(startUs: clockStartUs, endUs: clockEndUs)
-              : null;
+      CpuProfile? cpu;
+      String? cpuSamplesUnavailable;
+      if (hasClock && cpuSamples) {
+        try {
+          cpu = await app.cpuProfile(startUs: clockStartUs, endUs: clockEndUs);
+        } on Failure catch (failure) {
+          // The rest has been read by now. An app lost over its CPU samples
+          // does not take the frames and the timeline with it.
+          cpuSamplesUnavailable = failure.message;
+        }
+      }
       cpuRead.stop();
 
       // Keep the frames that began inside the recording window. More arrive
@@ -464,6 +472,8 @@ final class RecordCommand extends EvidenceCommand {
             'device_unavailable': deviceUnavailable,
           if (app.startedCpuProfiler) 'cpu_profiler_started': true,
           if (!cpuSamples) 'cpu_samples': false,
+          if (cpuSamplesUnavailable != null)
+            'cpu_samples_unavailable': cpuSamplesUnavailable,
           if (cpu != null) 'cpu_samples_read_us': cpuRead.elapsedMicroseconds,
           if (traceWidgets) 'widget_tracing': true,
           if (scenario != null)
@@ -501,6 +511,7 @@ final class RecordCommand extends EvidenceCommand {
           scenarioCutShort: recording.scenarioCutShort,
           cpuProfilerStarted: recording.cpuProfilerStarted,
           cpuSamplesReadUs: recording.cpuSamplesReadUs,
+          cpuSamplesUnavailable: recording.cpuSamplesUnavailable,
           widgetTracing: recording.widgetTracing,
           device: capture,
           deviceUnavailable: recording.deviceUnavailable,

@@ -84,6 +84,11 @@ final class Recording {
   /// read. Its UI thread stands still for part of that.
   int? get cpuSamplesReadUs => provenance['cpu_samples_read_us'] as int?;
 
+  /// Why the CPU samples are missing, when the app was asked for them and
+  /// was lost over the answer.
+  String? get cpuSamplesUnavailable =>
+      provenance['cpu_samples_unavailable'] as String?;
+
   /// Whether the app traced every widget it built and every render object
   /// it laid out or painted (`record --trace-widgets`).
   bool get widgetTracing => provenance['widget_tracing'] == true;
@@ -245,7 +250,11 @@ final class SavedRecording {
     if (recorded == null) {
       throw Failure(
         FailureCode.missingOrChangedInput,
-        'This recording has no ${role.label}.',
+        switch (metadata.cpuSamplesUnavailable) {
+          final why? when role == ArtifactRole.cpu =>
+            'This recording has no ${role.label}. When they were read: $why',
+          _ => 'This recording has no ${role.label}.',
+        },
         remediation:
             role == ArtifactRole.cpu && metadata.cpuSamplesLeftOut
                 ? 'It was recorded with --no-cpu-samples. Record again '

@@ -379,6 +379,11 @@ says so from three seconds on. When it does, add `--no-cpu-samples` to the
 runs of both sides. The cpu views do not work on a recording made that way,
 so take one recording with the samples for them.
 
+A limitation that says "This recording has no CPU samples" means that the app
+was lost while it gathered them, which a very large app can be on a device
+short of memory. The frames and the timeline are still good: go on with the
+`slices` view, and record with `--no-cpu-samples` on that device.
+
 When a limitation says that a metric rose or fell "from run to run", the
 runs drifted: each was slower, or faster, than the one before, more steadily
 than chance orders runs. Their spread is then not noise, and a verdict of
