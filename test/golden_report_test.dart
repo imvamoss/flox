@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 /// Each golden file is the report of a real recording. See fixtures/README.md.
 const _goldens = {
   'build_jank.report.json': ['--top=3', 'test/fixtures/build_jank'],
+  'animated_images.report.json': ['--top=3', 'test/fixtures/animated_images'],
   'build_jank_short.cpu_top.json': [
     '--view=cpu-top',
     '--top=5',
@@ -92,10 +93,11 @@ void main() {
       // The only machine-specific values.
       final provenance = report['provenance'] as Map<String, Object?>;
       provenance['recording'] = '<recording>';
-      final input =
-          (report['inputs'] as List<Object?>).single as Map<String, Object?>;
-      input['path'] =
-          '<recording>/${(input['path'] as String).split('/').last}';
+      for (final input
+          in (report['inputs'] as List<Object?>).cast<Map<String, Object?>>()) {
+        input['path'] =
+            '<recording>/${(input['path'] as String).split('/').last}';
+      }
 
       expect(exitCode, 0);
       expect(

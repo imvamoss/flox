@@ -1,7 +1,9 @@
+import '../device/cool_down.dart';
 import '../device/device_capture.dart';
 import '../device/device_report.dart';
 import '../output/envelope.dart';
 import '../stats.dart';
+import 'frame_report.dart';
 
 /// One recording of a scenario that was recorded several times over, with
 /// what the device said of it when that was read.
@@ -11,6 +13,7 @@ typedef RecordedRun =
       Map<String, Object?> metrics,
       int scenarioElapsedUs,
       DeviceCapture? device,
+      CoolDown? coolDown,
     });
 
 /// The metrics watched for drift: the two that vary least between runs of
@@ -63,6 +66,10 @@ Evidence runsReport({
       if (run.device?.cpuLimitPercent case final limit?) limit,
   ];
 
+  final warm = [
+    for (final (index, run) in runs.indexed)
+      if (run.coolDown?.stillWarm case final reason?) (index + 1, reason),
+  ];
   final empty = runs.where((run) => run.metrics['frame_count'] == 0).length;
   return Evidence(
     inputs: inputs,
@@ -130,12 +137,18 @@ Evidence runsReport({
                 name: percentile(run.metrics, phase, name),
             },
           'janky_frame_percent': run.metrics['janky_frame_percent'],
+          if ((run.metrics['unpainted_frames']
+                  as Map<String, Object?>?)?['frame_percent']
+              case final unpainted?)
+            'unpainted_frame_percent': unpainted,
           if (run.device?.thermalStatus case final status?)
             'thermal_status': status,
           if (run.device?.thermalEnd?.skinCelsius case final skin?)
             'skin_c': skin,
           if (run.device?.cpuLimitPercent case final limit?)
             'cpu_limit_percent': limit,
+          if (run.coolDown case final coolDown?)
+            'cool_down_us': coolDown.waited.inMicroseconds,
         },
     ],
     rowsObserved: runs.length,
@@ -150,11 +163,25 @@ Evidence runsReport({
               'or something that builds up in the app with each run.',
           if (first != null && last != null)
             _deviceChange(first, last, cpuLimits),
-          'Let the device rest and record again before comparing these '
-              'runs with others.',
+          'Let the device rest and record again, with --cool-down on '
+              'Android, before comparing these runs with others.',
         ].join(' '),
       if (cpuLimits.any((limit) => limit < 100))
         cpuLimitLimitation(cpuLimits.reduce((a, b) => a < b ? a : b)),
+      if (warm.isNotEmpty)
+        '${warm.length} of the ${runs.length} runs began without the device '
+            'known to be cool (--cool-down): in run ${warm.first.$1}, '
+            '${warm.first.$2}.',
+      if ([
+            for (final (index, run) in runs.indexed)
+              if (run.coolDown?.leftScreen ?? false) index + 1,
+          ]
+          case final left when left.isNotEmpty)
+        appLeftScreen(
+          left.length == 1
+              ? 'run ${left.single}'
+              : 'each of the runs ${left.join(', ')}',
+        ),
       'Every run starts where the one before ended, so the command has to '
           'leave the app as it found it.',
       'The spread between runs is how much these numbers vary with nothing '

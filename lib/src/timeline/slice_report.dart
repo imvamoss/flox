@@ -115,6 +115,18 @@ List<Slice> parseSlices(
   return slices;
 }
 
+/// The slices of a recording of [frames], with none that spans a stretch
+/// whose events were lost.
+List<Slice> recordedSlices(
+  List<Map<String, Object?>> events,
+  List<FrameTiming> frames,
+) => parseSlices(
+  events,
+  gapsUs: [
+    for (final frame in framesWithoutEvents(events, frames)) frame.startUs,
+  ],
+);
+
 /// The [frames] that left no event in the trace. Every frame leaves some,
 /// within a millisecond of its start, so these are the ones whose events
 /// the app overwrote in its ring buffer before they were read.

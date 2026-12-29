@@ -41,6 +41,49 @@
     "slow_raster_count": 0,
     "janky_frame_count": 196,
     "janky_frame_percent": 46.9,
+    "per_second": {
+      "frames": 52.2,
+      "build_us": 442350,
+      "raster_us": 102133
+    },
+    "continuous": {
+      "frame_count": 409,
+      "build_us": {
+        "p50": 1489,
+        "p90": 19142,
+        "p99": 22437,
+        "max": 27028
+      },
+      "raster_us": {
+        "p50": 1850,
+        "p90": 2980,
+        "p99": 3633,
+        "max": 6134
+      },
+      "janky_frame_percent": 46.0
+    },
+    "after_pauses": {
+      "pause_count": 3,
+      "pause_interval_us": {
+        "median": 1552519,
+        "steady_percent": 50
+      },
+      "frame_count": 9,
+      "build_us": {
+        "p50": 12046,
+        "p90": 21870,
+        "p99": 21870,
+        "max": 21870
+      },
+      "raster_us": {
+        "p50": 2569,
+        "p90": 3256,
+        "p99": 3256,
+        "max": 3256
+      },
+      "janky_frame_percent": 88.9
+    },
+    "unpainted_frames": null,
     "display": null,
     "display_rate": null,
     "ui_thread_stalls": null

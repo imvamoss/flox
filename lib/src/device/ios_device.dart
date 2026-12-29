@@ -176,6 +176,20 @@ final class IosDevice implements DeviceChannel {
     }
   }
 
+  /// xctrace records a span; it cannot be asked how things are now.
+  @override
+  Future<ThermalState?> thermal() async => null;
+
+  @override
+  Future<bool?> screenOn() async => null;
+
+  /// Nothing on the Mac presses a button of an iPhone.
+  @override
+  Future<void> sendToBack() async {}
+
+  @override
+  Future<bool> bringToFront() async => false;
+
   @override
   Future<Map<String, int>?> processMemory() async =>
       await _memory() ?? await _memory();

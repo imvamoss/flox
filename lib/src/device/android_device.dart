@@ -129,6 +129,38 @@ final class AndroidDevice implements DeviceChannel {
     );
   }
 
+  @override
+  Future<bool?> screenOn() async =>
+      parseScreenOn(await _shell(const ['dumpsys', 'power']) ?? '');
+
+  @override
+  Future<void> sendToBack() =>
+      _shell(const ['input', 'keyevent', 'KEYCODE_HOME']);
+
+  @override
+  Future<bool> bringToFront() async {
+    // As a tap on its icon does: an app that runs comes back as it was.
+    await _shell([
+      'monkey',
+      '-p',
+      package,
+      '-c',
+      'android.intent.category.LAUNCHER',
+      '1',
+    ]);
+    for (var i = 0; i < 20; i++) {
+      final windows = await _shell(const [
+        'dumpsys window | grep mCurrentFocus',
+      ]);
+      if (windows != null && parseFocusedPackages(windows).contains(package)) {
+        return true;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    return false;
+  }
+
+  @override
   Future<ThermalState?> thermal() async {
     final service = await _shell(const ['dumpsys', 'thermalservice']) ?? '';
     final status = parseThermalStatus(service);
@@ -140,6 +172,7 @@ final class AndroidDevice implements DeviceChannel {
         await _shell(const ['dumpsys', 'battery']) ?? '',
       ),
       skinCelsius: sensors.skin,
+      skinThrottlingCelsius: parseSkinThrottling(service),
       cpuCelsius: sensors.cpu,
       gpuCelsius: sensors.gpu,
       cpuLimitPercent: parseCpuLimits(await _shell(const [_cpuLimits]) ?? ''),
@@ -254,6 +287,40 @@ int? parseThermalStatus(String output) {
   };
   return (skin: rounded(3), cpu: rounded(0), gpu: rounded(1));
 }
+
+/// The surface temperature at which `dumpsys thermalservice` says that light
+/// throttling begins; null when it lists none.
+double? parseSkinThrottling(String output) {
+  final thresholds = [
+    for (final match in RegExp(
+      r'TemperatureThreshold\{mType=3,.*?mHotThrottlingThresholds=\[([^\]]*)\]',
+    ).allMatches(output))
+      // One for each thermal status from 0 up; NaN where there is none.
+      for (final value in match[1]!.split(',').take(2).skip(1))
+        if (double.tryParse(value.trim()) case final celsius?
+            when celsius.isFinite)
+          celsius,
+  ];
+  return thresholds.isEmpty ? null : thresholds.reduce((a, b) => a < b ? a : b);
+}
+
+/// The packages of the windows that have the focus, one for each display, in
+/// the `mCurrentFocus` lines of `dumpsys window`.
+Set<String> parseFocusedPackages(String output) => {
+  for (final match in RegExp(
+    r'mCurrentFocus=Window\{\S+ \S+ ([\w.]+)/',
+  ).allMatches(output))
+    match[1]!,
+};
+
+/// Whether `dumpsys power` says that the device is awake.
+bool? parseScreenOn(String output) => switch (RegExp(
+  r'^\s*mWakefulness=(\w+)',
+  multiLine: true,
+).firstMatch(output)) {
+  final match? => match[1] == 'Awake',
+  null => null,
+};
 
 /// The allowed share of each core group's top frequency, from lines of
 /// `<directory>/policy<first core> <allowed> <top>`, in the order of the

@@ -3,7 +3,10 @@ import 'dart:math' as math;
 import '../device/device_capture.dart';
 import '../device/device_report.dart';
 import '../output/envelope.dart';
+import '../timeline/slice_report.dart';
 import '../timeline/ui_stalls.dart';
+import '../timeline/unpainted_frames.dart';
+import 'frame_pauses.dart';
 import 'frame_timing.dart';
 
 /// Refresh rate assumed when the device does not report one.
@@ -27,19 +30,32 @@ String? slowCpuSamplesRead(int? readUs, {bool eachRun = false}) =>
             'metrics are not affected. Recordings that only `compare` will '
             'read can go without the samples (`record --no-cpu-samples`).';
 
+/// What to say of recordings that the app came back to the screen for.
+/// [runs] names the ones among repeated runs.
+String appLeftScreen([String? runs]) =>
+    'The app was in the background while the device cooled (--cool-down), '
+    'and came back just before ${runs ?? 'the recording'}. An app that '
+    'reloads or locks itself when it comes back does not show the screen it '
+    'left, so check what it shows.';
+
 /// Summarizes [frames] against the frame budget of the display.
 ///
 /// Metrics cover every frame. Rows are the janky frames, worst first, capped
 /// at [top]. [clockStartUs] is the device clock when recording began; frame
 /// offsets are relative to it, or to the first frame when it is unknown.
 ///
+/// [recordedDurationUs] is how long the recording lasted; without it the
+/// report gives no totals per second.
+///
 /// [timeline] is the recording's timeline events when it kept them. They
-/// show what the frames cannot: the UI thread held up with no frame drawn.
+/// show what the frames cannot: the UI thread held up with no frame drawn,
+/// and frames drawn with nothing painted.
 Evidence frameReport({
   required List<FrameTiming> frames,
   required double? refreshRateHz,
   required int top,
   int? clockStartUs,
+  int? recordedDurationUs,
   int timelineReads = 0,
   bool scenarioCutShort = false,
   bool cpuProfilerStarted = false,
@@ -47,6 +63,8 @@ Evidence frameReport({
   bool widgetTracing = false,
   DeviceCapture? device,
   String? deviceUnavailable,
+  String? stillWarm,
+  bool leftScreen = false,
   List<Map<String, Object?>>? timeline,
   List<InputRef> inputs = const [],
   Map<String, Object?> provenance = const {},
@@ -68,7 +86,30 @@ Evidence frameReport({
     return byCost != 0 ? byCost : a.number.compareTo(b.number);
   });
 
-  final stalls = timeline == null ? null : uiStalls(timeline, frames);
+  final slices = timeline == null ? null : recordedSlices(timeline, frames);
+  final stalls = slices == null ? null : uiStalls(slices, frames);
+  final unpainted = slices == null ? null : unpaintedFrames(slices, frames);
+  final byPause = splitByPauses(frames, refreshIntervalUs: budgetUs);
+  Map<String, Object?>? interval(Rhythm? rhythm) =>
+      rhythm == null
+          ? null
+          : {'median': rhythm.medianUs, 'steady_percent': rhythm.steadyPercent};
+  final pauses = rhythmOf(byPause.pauseEndsUs, refreshIntervalUs: budgetUs);
+  final repaints =
+      unpainted == null
+          ? null
+          : rhythmOf(unpainted.repaintsUs, refreshIntervalUs: budgetUs);
+  Map<String, Object?> summary(List<FrameTiming> part) => {
+    'frame_count': part.length,
+    'build_us': _distribution([for (final frame in part) frame.buildUs]),
+    'raster_us': _distribution([for (final frame in part) frame.rasterUs]),
+    'janky_frame_percent': _percent(
+      part.where((frame) => slowBuild(frame) || slowRaster(frame)).length,
+      part.length,
+    ),
+  };
+  final continuous = summary(byPause.continuous);
+  final afterPauses = summary(byPause.afterPauses);
 
   return Evidence(
     inputs: inputs,
@@ -82,10 +123,46 @@ Evidence frameReport({
       'slow_build_count': frames.where(slowBuild).length,
       'slow_raster_count': frames.where(slowRaster).length,
       'janky_frame_count': janky.length,
-      'janky_frame_percent':
-          frames.isEmpty
+      'janky_frame_percent': _percent(janky.length, frames.length),
+      'per_second':
+          recordedDurationUs == null || recordedDurationUs <= 0
               ? null
-              : (janky.length * 1000 / frames.length).round() / 10,
+              : {
+                'frames':
+                    (frames.length * 1e7 / recordedDurationUs).round() / 10,
+                'build_us': _perSecond(
+                  frames.map((frame) => frame.buildUs),
+                  recordedDurationUs,
+                ),
+                'raster_us': _perSecond(
+                  frames.map((frame) => frame.rasterUs),
+                  recordedDurationUs,
+                ),
+              },
+      'continuous': continuous,
+      'after_pauses': {
+        'pause_count': byPause.pauseEndsUs.length,
+        'pause_interval_us': interval(pauses),
+        ...afterPauses,
+      },
+      'unpainted_frames':
+          unpainted == null
+              ? null
+              : {
+                'observed_frames': unpainted.observedCount,
+                'frame_count': unpainted.frames.length,
+                'frame_percent': _percent(
+                  unpainted.frames.length,
+                  unpainted.observedCount,
+                ),
+                'raster_us': _totalRasterUs(unpainted.frames),
+                'raster_percent': _percent(
+                  _totalRasterUs(unpainted.frames),
+                  unpainted.observedRasterUs,
+                ),
+                'longest_run': unpainted.longestRun,
+                'repaint_interval_us': interval(repaints),
+              },
       'display':
           device?.display == null ? null : displaySummary(device!.display!, hz),
       'display_rate':
@@ -131,11 +208,28 @@ Evidence frameReport({
           'screen; display or display_rate, when the device gave one, '
           'says what was shown.',
       ...deviceLimitations(device),
+      if (stillWarm != null)
+        'The recording began without the device known to be cool '
+            '(--cool-down): $stillWarm.',
+      if (leftScreen) appLeftScreen(),
       if (deviceUnavailable != null)
         'The device\'s own statistics (what reached the screen, thermal '
             'status, thread times) were not read: $deviceUnavailable.',
       'Flutter renders a frame only when something changes, so time the app '
           'spent idle is not represented.',
+      if (_slowerAfterPauses(continuous, afterPauses) case final slower?)
+        '${byPause.afterPauses.length} of the ${frames.length} frames came '
+            'within ${pauseSettlingUs ~/ 1000} ms of a pause (after_pauses), '
+            'and took longer than those drawn without one (continuous): '
+            '$slower. Either heavier work begins there, such as a screen '
+            'opening, or the device is slower at the same work right after '
+            'a rest. In the second case a screen that pauses more often '
+            'looks slower though no frame costs more.',
+      if (unpainted != null && _manyUnpainted(unpainted))
+        _unpaintedNote(unpainted, [
+          if (pauses != null) pauses,
+          if (repaints != null) repaints,
+        ]),
       if (stalls != null && stalls.isNotEmpty)
         'The UI thread was held up: it spent '
             '${(stalls.first.durationUs / 1000).round()} ms in '
@@ -180,6 +274,98 @@ Evidence frameReport({
 
 /// How many stalls the metrics name.
 const _stallsListed = 3;
+
+/// How much longer the slower frames after a pause took than the slower ones
+/// of the others, in words; null when neither half of the pipeline took
+/// [_slowerAfterPausePercent] longer, or when there are too few frames on
+/// either side to say.
+String? _slowerAfterPauses(
+  Map<String, Object?> continuous,
+  Map<String, Object?> afterPauses,
+) {
+  if ((continuous['frame_count'] as int) < _minFramesToContrast ||
+      (afterPauses['frame_count'] as int) < _minFramesToContrast) {
+    return null;
+  }
+  final parts = <String>[];
+  for (final phase in ['build_us', 'raster_us']) {
+    final without = (continuous[phase] as Map<String, Object?>)['p90'] as int;
+    final after = (afterPauses[phase] as Map<String, Object?>)['p90'] as int;
+    if (after * 100 >= without * (100 + _slowerAfterPausePercent)) {
+      parts.add('$phase.p90 $after against $without');
+    }
+  }
+  return parts.isEmpty ? null : parts.join(', ');
+}
+
+const _slowerAfterPausePercent = 20;
+const _minFramesToContrast = 20;
+
+/// Whether so many frames painted nothing that it is worth saying.
+bool _manyUnpainted(UnpaintedFrames unpainted) =>
+    unpainted.frames.length >= _minFramesToContrast &&
+    unpainted.frames.length * 10 >= unpainted.observedCount;
+
+/// What the [unpainted] frames cost, and what their order says of their
+/// cause. The steadiest of [rhythms] is the pace of it, when one is steady:
+/// an image that takes longer than a refresh to decode adds a pause of its
+/// own between its two frames, and two images repaint at two times.
+String _unpaintedNote(UnpaintedFrames unpainted, List<Rhythm> rhythms) {
+  final rhythm = [
+    for (final rhythm in rhythms)
+      if (rhythm.count >= _minFramesToContrast &&
+          rhythm.steadyPercent >= _steadyPercent)
+        rhythm,
+  ].fold<Rhythm?>(
+    null,
+    (best, rhythm) =>
+        best == null || rhythm.steadyPercent > best.steadyPercent
+            ? rhythm
+            : best,
+  );
+  final share = _percent(
+    _totalRasterUs(unpainted.frames),
+    unpainted.observedRasterUs,
+  );
+  final run = unpainted.longestRun;
+  return [
+    '${unpainted.frames.length} of the ${unpainted.observedCount} frames '
+        'whose work the timeline shows built no widget and painted nothing, '
+        'and still took $share% of the raster time (unpainted_frames).',
+    if (run <= _shortRun)
+      'No more than $run came in a row, between frames that did paint. An '
+          'animated image (GIF, WebP) does this: after each picture Flutter '
+          'asks for another frame only to see whether the next is due.'
+    else
+      'Up to $run came in a row. Either an animation moves or fades a layer, '
+          'which takes no paint and does show, or one runs with nothing to '
+          'show. The timeline does not tell the two apart; the screen does.',
+    if (rhythm != null)
+      'The app drew in bursts ${(rhythm.medianUs / 1000).round()} ms apart '
+          '(${rhythm.steadyPercent}% of them), so look for what runs about '
+          '${(1e6 / rhythm.medianUs).round()} times a second. An image can be '
+          'set to a few more pictures than that, since each waits for a '
+          'refresh of the display.',
+  ].join(' ');
+}
+
+/// The longest run of unpainted frames that animated images explain, each
+/// of which adds one behind the frame that shows its picture.
+const _shortRun = 4;
+
+/// From which share of like intervals on the pauses have a rhythm.
+const _steadyPercent = 75;
+
+int _totalRasterUs(List<FrameTiming> frames) =>
+    frames.fold(0, (sum, frame) => sum + frame.rasterUs);
+
+/// [count] as a percentage of [total], to one decimal; null of nothing.
+num? _percent(int count, int total) =>
+    total == 0 ? null : (count * 1000 / total).round() / 10;
+
+/// The sum of [valuesUs] for each second of [durationUs].
+int _perSecond(Iterable<int> valuesUs, int durationUs) =>
+    (valuesUs.fold(0, (sum, us) => sum + us) * 1e6 / durationUs).round();
 
 int _worstPhaseUs(FrameTiming frame) => math.max(frame.buildUs, frame.rasterUs);
 

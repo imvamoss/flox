@@ -10,6 +10,7 @@ void main() {
     recording: name,
     scenarioElapsedUs: 1000,
     device: device,
+    coolDown: null,
     metrics:
         frameReport(
           frames: [
@@ -46,6 +47,23 @@ void main() {
     });
     expect(evidence.rows.map((row) => row['run']), [1, 2, 3, 4]);
     expect(evidence.complete, isTrue);
+  });
+
+  test('has the share of frames that painted nothing when it is known', () {
+    final known = run('a', [1000]);
+    known.metrics['unpainted_frames'] = {'frame_percent': 45.3};
+
+    final rows =
+        runsReport(
+          runs: [
+            known,
+            run('b', [1000]),
+          ],
+          top: 10,
+        ).rows;
+
+    expect(rows.first['unpainted_frame_percent'], 45.3);
+    expect(rows.last, isNot(contains('unpainted_frame_percent')));
   });
 
   group('runs that got slower one after another', () {

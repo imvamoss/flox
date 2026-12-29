@@ -1,0 +1,29 @@
+{
+  "format": "flox.recording",
+  "version": 1,
+  "flox_version": "0.1.0",
+  "created_at": "2026-12-29T02:35:43.645417Z",
+  "recorded_duration_us": 1501776,
+  "refresh_rate_hz": 120.00000762939453,
+  "clock_start_us": 416531629507,
+  "timeline_reads": 0,
+  "provenance": {
+    "build_mode": "profile",
+    "os": "android",
+    "cpu": "arm64",
+    "dart_version": "3.10.7",
+    "cpu_samples": false
+  },
+  "artifacts": [
+    {
+      "role": "frames",
+      "file": "frames.json",
+      "sha256": "5ab146e59f1593a8e278d2c0829863c761b240f3c68a1358db173daab3d1d60e"
+    },
+    {
+      "role": "timeline",
+      "file": "timeline.json",
+      "sha256": "46253447c0381e4993844a76ec6b667861231da0d726f52d6fa70fe4d1537602"
+    }
+  ]
+}

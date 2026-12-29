@@ -301,6 +301,7 @@ void main() {
     group('with a device to ask', () {
       late FakeDevice device;
       late List<(String?, int?, String?)> asked;
+      late StringBuffer progress;
 
       Future<int> recordOn(FakeApp app, [List<String> arguments = const []]) {
         return FloxRunner(
@@ -309,7 +310,13 @@ void main() {
           commands: [
             RecordCommand(
               out,
-              connect: (_) async => app,
+              connect: (_) async {
+                device.calls.add('connect');
+                return app;
+              },
+              progress: progress,
+              coolDownPoll: const Duration(milliseconds: 1),
+              resumeDelay: Duration.zero,
               device: ({required os, required pid, serial}) async {
                 asked.add((os, pid, serial));
                 return device;
@@ -327,6 +334,7 @@ void main() {
 
       setUp(() {
         asked = [];
+        progress = StringBuffer();
         device = FakeDevice(
           capture: const DeviceCapture(
             source: 'adb',
@@ -356,7 +364,7 @@ void main() {
         expect(await recordOn(app, ['--device=ABC']), 0);
 
         expect(asked, [('android', 4242, 'ABC')]);
-        expect(device.calls, ['begin', 'end']);
+        expect(device.calls, ['connect', 'begin', 'end']);
         expect(metrics()['display'], {
           'presented_frames': 12,
           'dropped_frames': 1,
@@ -418,13 +426,150 @@ void main() {
         );
       });
 
+      group('--cool-down', () {
+        test('waits before each recording and keeps how long', () async {
+          device = FakeDevice(
+            thermals: const [
+              ThermalState(status: 1),
+              ThermalState(status: 0),
+              ThermalState(status: 0),
+            ],
+          );
+          final app = FakeApp(frames_: [frame(1, startUs: 2000)], pid: 1);
+
+          expect(
+            await recordOn(app, ['--cool-down=1m', '--repeat=2', '--run=true']),
+            0,
+          );
+
+          // The first run waited, the second did not have to.
+          // The app was off the screen for it, and so not connected.
+          expect(device.calls, [
+            'connect',
+            'thermal',
+            'sendToBack',
+            'thermal',
+            'bringToFront',
+            'connect',
+            'begin',
+            'end',
+            'thermal',
+            'begin',
+            'end',
+          ]);
+          final waits = [for (final row in rows()) row['cool_down_us'] as int];
+          expect(waits.first, greaterThan(0));
+          expect(waits.last, 0);
+          expect(
+            progress.toString(),
+            contains('for 1m at most: its thermal status is 1.'),
+          );
+          expect(
+            envelope()['limitations'],
+            contains(
+              allOf(
+                contains('in the background while the device cooled'),
+                contains('came back just before run 1.'),
+              ),
+            ),
+          );
+          expect(
+            envelope()['limitations'].toString(),
+            isNot(contains('known to be cool')),
+          );
+        });
+
+        test('traces widgets again on the connection after a wait', () async {
+          device = FakeDevice(
+            thermals: const [ThermalState(status: 1), ThermalState(status: 0)],
+          );
+          final app = FakeApp(frames_: [frame(1, startUs: 2000)], pid: 1);
+
+          expect(await recordOn(app, ['--cool-down=1m', '--trace-widgets']), 0);
+
+          expect(app.calls.where((call) => call == 'traceWidgets').length, 2);
+        });
+
+        test('fails when the app does not come back', () async {
+          device = FakeDevice(
+            thermals: const [ThermalState(status: 1), ThermalState(status: 0)],
+          )..comesBack = false;
+          final app = FakeApp(frames_: [frame(1, startUs: 2000)], pid: 1);
+
+          expect(await recordOn(app, ['--cool-down=1m']), isNot(0));
+
+          expect(error()['message'], contains('did not come back'));
+          expect(app.closed, isTrue);
+          expect(Directory(p.join(temp.path, 'rec')).existsSync(), isFalse);
+        });
+
+        test('says so when the device stays warm', () async {
+          device = FakeDevice(thermals: const [ThermalState(status: 2)]);
+
+          expect(
+            await recordOn(
+              FakeApp(frames_: [frame(1, startUs: 2000)], pid: 1),
+              ['--cool-down=20ms'],
+            ),
+            0,
+          );
+
+          final provenance = envelope()['provenance'] as Map<String, Object?>;
+          expect(provenance['cool_down'], containsPair('ready', false));
+          final recorded = envelope();
+          expect(
+            recorded['limitations'],
+            contains(
+              'The recording began without the device known to be cool '
+              '(--cool-down): its thermal status is 2.',
+            ),
+          );
+
+          out.clear();
+          await FloxRunner(
+            out: out,
+            err: StringBuffer(),
+            commands: [ReportCommand(out)],
+          ).execute(['report', p.join(temp.path, 'rec')]);
+          expect(envelope(), {...recorded, 'operation': 'report'});
+        });
+
+        test('of repeated runs names the first that began warm', () async {
+          device = FakeDevice(thermals: const [ThermalState(status: 2)]);
+
+          await recordOn(FakeApp(frames_: [frame(1, startUs: 2000)], pid: 1), [
+            '--cool-down=5ms',
+            '--repeat=2',
+            '--run=true',
+          ]);
+
+          expect(
+            envelope()['limitations'],
+            contains(
+              '2 of the 2 runs began without the device known to be cool '
+              '(--cool-down): in run 1, its thermal status is 2.',
+            ),
+          );
+        });
+
+        test('needs the device', () async {
+          final app = FakeApp(frames_: [frame(1, startUs: 2000)], pid: 1);
+
+          expect(
+            await recordOn(app, ['--cool-down=1m', '--no-device-stats']),
+            64,
+          );
+          expect(error()['message'], contains('--no-device-stats'));
+        });
+      });
+
       test('--no-device-stats leaves the device alone', () async {
         await recordOn(FakeApp(frames_: [frame(1, startUs: 2000)], pid: 1), [
           '--no-device-stats',
         ]);
 
         expect(asked, isEmpty);
-        expect(device.calls, isEmpty);
+        expect(device.calls, ['connect']);
         expect(metrics()['display'], isNull);
         expect(
           envelope()['limitations'],

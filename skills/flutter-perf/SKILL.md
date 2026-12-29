@@ -180,6 +180,22 @@ it again. Look at:
 - `build_us` and `raster_us` percentiles, and `slow_build_count` against
   `slow_raster_count`. These tell you which half of the pipeline is slow.
 - `janky_frame_percent`: whether every frame is slow or only some.
+- `continuous` and `after_pauses`: the same numbers for the frames drawn
+  one after another, and for those within 50 ms of a pause in which the app
+  drew nothing. When only `after_pauses` is slow, either the device is
+  slower right after a rest, which no change to the drawing code fixes, or
+  heavy work begins there, such as a screen that opens. The rows and the
+  slices view with `--window` show which.
+- `after_pauses.pause_interval_us`: with a `steady_percent` near 100, the
+  app wakes up in a rhythm. `median` is how often: look for a timer or an
+  animated image of that pace.
+- `per_second`: how many frames a second the app drew, and the build and
+  raster time they took together.
+- `unpainted_frames`: frames in which no widget was built and nothing was
+  painted, and the share of the raster time they took. `longest_run` tells
+  the cause: up to 4, look for animated images (step 4c); more, look at
+  whether an animation is to be seen that moves or fades something. One that
+  shows is no waste; one out of sight is.
 - `display`, on Android: what the device's compositor showed. `late_frames`
   reached the screen two or more refreshes after the frame before them, and
   `missed_refreshes` is how many refreshes went by without a new frame.
@@ -193,9 +209,9 @@ it again. Look at:
   display's refresh rate means frames were missed; `report --view device`
   shows in which second. It covers a second or so more than the recording
   does, so do not set `presented_frames` against `frame_count`.
-- A limitation naming a thermal status above 0, or CPU cores allowed less
-  than their top frequency, means the device was slowing itself down. Let
-  it cool and record again before blaming code.
+- A limitation naming a thermal status, or CPU cores allowed less than their
+  top frequency, means the device was slowing itself down. Record again with
+  `--cool-down 5m` before blaming code.
 
 Each row is one janky frame: `offset_us` is when it began, `build_us` and
 `raster_us` are its two halves, `elapsed_us` is its whole span, and
@@ -320,7 +336,7 @@ It does say what was painted again, and how often:
   reason: without a `RepaintBoundary` around it, what shares its layer is
   painted with it. That is a hypothesis; test it with a comparison.
 
-### 4c. Frames on a screen nobody touches
+### 4c. Frames on a screen nobody touches, or that paint nothing
 
 An app at rest renders nothing. When a recording made without touching the
 app has a `frame_count` far from zero, something keeps it drawing, and the
@@ -336,6 +352,26 @@ The rows whose `frames` equals `frames_traced` name what runs in every
 frame: in the `build` phase, the widget that an animation, a ticker or a
 repeated `setState` rebuilds; in the `paint` phase, everything drawn again
 with it. Find those classes in the screen's code.
+
+Frames that paint nothing have no such row. When `unpainted_frames` is high
+with a `longest_run` of 4 or less, search the screen for GIF and animated
+WebP files, local and from the network, and for each one:
+
+- When it is out of sight, scrolled away or behind another page, stop it:
+  an `Image` under `TickerMode(enabled: false)` asks for no frames.
+- When it is in sight, each picture costs two frames, because Flutter asks
+  for one after decoding a picture only to see whether it is due. Fewer
+  pictures a second in the file, or a player that asks for a frame only when
+  a picture is due, brings that down.
+
+`repaint_interval_us` is the pace of the image. The file can be set to a
+little less time a picture, since each waits for a refresh: 45 ms in the
+file show as 50 ms on a 120 Hz display. An image of which only an edge is
+still in sight runs like one in full view, so check where the scroll ends.
+
+Then record again. Fewer frames are the goal here, so judge the change by
+`per_second` and `unpainted_frames`: `raster_us` over all frames can go up,
+because more of the frames that are left follow a pause.
 
 ### When CPU or timeline data is incomplete
 
@@ -360,17 +396,27 @@ when nothing changes. Record the same command at least four times on each
 side:
 
 ```console
-flox record --run "sh scroll.sh" --repeat 4 --out before
+flox record --run "sh scroll.sh" --repeat 4 --cool-down 5m --out before
 # change the code, rebuild, launch, return to the same screen
-flox record --run "sh scroll.sh" --repeat 4 --out after
+flox record --run "sh scroll.sh" --repeat 4 --cool-down 5m --out after
 flox compare --baseline before --candidate after
 ```
 
 `--repeat` writes `run_1` to `run_4` under `--out` and reports the spread of
 each metric between them, which is the noise a change has to exceed. Any one
 run can be read with `report`, for example `report --view cpu-top
-before/run_2`. Record the two sides close together: a phone that has warmed
-up throttles its CPU and can be half as fast.
+before/run_2`.
+
+A phone that has warmed up throttles its CPU, and frames can take many times
+as long. `--cool-down 5m` waits before each run, for five minutes at most,
+until an Android device runs freely again; it returns at once on a cool one.
+flox takes the app off the screen for the wait and brings it back, so do not
+use the device meanwhile. Let the script begin by going to the screen to
+measure, and check that it is there: an app can reload or lock itself when it
+comes back. When a limitation says that runs began without the device known
+to be cool, wait longer or let the device rest, and do not compare those
+runs. Leave the option out on iOS, where the device cannot be asked, and
+record the two sides close together there.
 
 `compare` reads only the frames. After each run the app hands over its CPU
 samples, and stands still meanwhile: a moment in a small app, seconds in a
@@ -385,8 +431,8 @@ than chance orders runs. Their spread is then not noise, and a verdict of
 `compare` built on them can come from the order of recording alone. The
 limitation says what the device did meanwhile (thermal status, skin
 temperature, CPU limit), and each row has `thermal_status`, `skin_c` and
-`cpu_limit_percent` for its run. Wait a few minutes with the screen on and
-the app at rest, then record that side again. If the runs still drift on a
+`cpu_limit_percent` for its run. Record that side again with `--cool-down`,
+or on iOS after a few minutes with the screen on and the app at rest. If the runs still drift on a
 device that stays cool and unlimited, the app itself is changing between
 runs: the command does not leave it as it found it, or something
 accumulates; say so, and look at `memory`. `--baseline` and `--candidate`
@@ -397,10 +443,30 @@ also take single recordings, repeated once for each.
 | `improved` | Every candidate run is better than every baseline run |
 | `regressed` | Every candidate run is worse than every baseline run |
 | `no_clear_change` | The runs overlap; the change is within the noise |
+| `device_limited` | The slower side was recorded on a device that held its CPU back more, so nothing follows |
 | `unknown` | A side has only one run |
 
 Report a change as an improvement only for metrics whose verdict is
 `improved`, and quote the numbers. Mention any that `regressed`.
+
+`device_limited` is neither a gain nor a loss. Do not quote its numbers as
+one: record both sides again with `--cool-down`.
+
+Each row has a second verdict under `continuous`, over the frames that did
+not follow a pause. Look at it before you explain a verdict:
+
+- `regressed`, but `no_clear_change` or `improved` under `continuous`: the
+  two sides differ in how often the app paused
+  (`baseline_after_pause_counts`, `candidate_after_pause_counts`), and no
+  higher cost of a frame shows. Report both verdicts and say so; do not go
+  looking for a slower raster in the change.
+- `regressed` in both: a frame does cost more.
+
+When a limitation says that one side rendered fewer frames, read
+`per_second`. Fewer frames with less total work can be needless drawing that
+stopped, which is a gain, or an animation that lost its smoothness. The
+numbers do not say which: check what the change was meant to do, and ask the
+user when the code does not settle it.
 
 ## Memory
 

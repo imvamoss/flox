@@ -50,6 +50,26 @@
   surface, CPU and GPU, and the share of its top frequency that the system
   allowed each group of CPU cores (`cpu_limit_percent`). A recording made
   under a limit says so, and so does `compare`.
+- The frame report tells the frames that follow a pause of the app
+  (`after_pauses`) from the others (`continuous`), because a device can be
+  slower right after a rest, and gives the frames and the build and raster
+  time of a second (`per_second`).
+- The frame report counts the frames in which no widget was built and nothing
+  painted (`unpainted_frames`), with the raster time they took, and says when
+  they look like the work of an animated image. It also says how regularly
+  the app pauses (`pause_interval_us`) and paints again after such a frame
+  (`repaint_interval_us`).
+- `compare` gives a second verdict on each metric over the `continuous`
+  frames, says when it differs from the first, and has `per_second` for both
+  sides. It now also mentions a difference in frame counts of 10% or more
+  when the two sides do not overlap.
+- `record --cool-down <longest wait>` holds each recording back until an
+  Android device allows its CPU the top frequency and has room to warm up.
+  The app is off the screen meanwhile and comes back by itself.
+- `compare` no longer calls a side improved or regressed when the device was
+  held back more on the slower one: the verdict is then `device_limited`.
+- A thermal status of 1 is no longer called slow when the device says that
+  its CPU is not limited.
 - `record --repeat` and `compare` say when the runs drifted: when the
   median build or raster time rose or fell from run to run more steadily
   than chance orders runs, by a tenth or more.

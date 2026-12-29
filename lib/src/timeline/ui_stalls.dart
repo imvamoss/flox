@@ -14,21 +14,12 @@ const uiStallThresholdUs = 250000;
 /// UI thread is.
 const _frameSlices = {'Animator::BeginFrame', 'Frame', 'BUILD'};
 
-/// The stalls of the UI thread in [events], longest first.
+/// The stalls of the UI thread in [slices], longest first.
 ///
-/// Null when the events do not show which thread is the UI thread, so
+/// Null when the slices do not show which thread is the UI thread, so
 /// that nothing can be said. A slice in which one of [frames] began is the
 /// work of that frame, which the frame's own timings cover.
-List<UiStall>? uiStalls(
-  List<Map<String, Object?>> events,
-  List<FrameTiming> frames,
-) {
-  final slices = parseSlices(
-    events,
-    gapsUs: [
-      for (final frame in framesWithoutEvents(events, frames)) frame.startUs,
-    ],
-  );
+List<UiStall>? uiStalls(List<Slice> slices, List<FrameTiming> frames) {
   final uiThread =
       slices
           .where((slice) => _frameSlices.contains(slice.name))

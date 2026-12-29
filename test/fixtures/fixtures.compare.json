@@ -30,6 +30,52 @@
     "candidate_frame_counts": [
       47
     ],
+    "baseline_after_pause_counts": [
+      9
+    ],
+    "candidate_after_pause_counts": [
+      0
+    ],
+    "per_second": {
+      "frames": {
+        "baseline": {
+          "min": 52.2,
+          "median": 52.2,
+          "max": 52.2
+        },
+        "candidate": {
+          "min": 66.9,
+          "median": 66.9,
+          "max": 66.9
+        }
+      },
+      "build_us": {
+        "baseline": {
+          "min": 442350,
+          "median": 442350,
+          "max": 442350
+        },
+        "candidate": {
+          "min": 576275,
+          "median": 576275,
+          "max": 576275
+        }
+      },
+      "raster_us": {
+        "baseline": {
+          "min": 102133,
+          "median": 102133,
+          "max": 102133
+        },
+        "candidate": {
+          "min": 139178,
+          "median": 139178,
+          "max": 139178
+        }
+      }
+    },
+    "cpu_limit_percent": null,
+    "thermal_status": null,
     "improved": [],
     "regressed": [],
     "separation_by_chance_percent": null
@@ -56,7 +102,28 @@
       },
       "delta": -96,
       "delta_percent": -6.3,
-      "verdict": "unknown"
+      "verdict": "unknown",
+      "continuous": {
+        "baseline": {
+          "runs": [
+            1489
+          ],
+          "min": 1489,
+          "median": 1489,
+          "max": 1489
+        },
+        "candidate": {
+          "runs": [
+            1431
+          ],
+          "min": 1431,
+          "median": 1431,
+          "max": 1431
+        },
+        "delta": -58,
+        "delta_percent": -3.9,
+        "verdict": "unknown"
+      }
     },
     {
       "metric": "build_us.p90",
@@ -79,7 +146,28 @@
       },
       "delta": 1217,
       "delta_percent": 6.4,
-      "verdict": "unknown"
+      "verdict": "unknown",
+      "continuous": {
+        "baseline": {
+          "runs": [
+            19142
+          ],
+          "min": 19142,
+          "median": 19142,
+          "max": 19142
+        },
+        "candidate": {
+          "runs": [
+            20359
+          ],
+          "min": 20359,
+          "median": 20359,
+          "max": 20359
+        },
+        "delta": 1217,
+        "delta_percent": 6.4,
+        "verdict": "unknown"
+      }
     },
     {
       "metric": "build_us.p99",
@@ -102,7 +190,28 @@
       },
       "delta": 1429,
       "delta_percent": 6.4,
-      "verdict": "unknown"
+      "verdict": "unknown",
+      "continuous": {
+        "baseline": {
+          "runs": [
+            22437
+          ],
+          "min": 22437,
+          "median": 22437,
+          "max": 22437
+        },
+        "candidate": {
+          "runs": [
+            23866
+          ],
+          "min": 23866,
+          "median": 23866,
+          "max": 23866
+        },
+        "delta": 1429,
+        "delta_percent": 6.4,
+        "verdict": "unknown"
+      }
     },
     {
       "metric": "raster_us.p50",
@@ -125,7 +234,28 @@
       },
       "delta": -95,
       "delta_percent": -5.1,
-      "verdict": "unknown"
+      "verdict": "unknown",
+      "continuous": {
+        "baseline": {
+          "runs": [
+            1850
+          ],
+          "min": 1850,
+          "median": 1850,
+          "max": 1850
+        },
+        "candidate": {
+          "runs": [
+            1767
+          ],
+          "min": 1767,
+          "median": 1767,
+          "max": 1767
+        },
+        "delta": -83,
+        "delta_percent": -4.5,
+        "verdict": "unknown"
+      }
     },
     {
       "metric": "raster_us.p90",
@@ -148,7 +278,28 @@
       },
       "delta": 30,
       "delta_percent": 1.0,
-      "verdict": "unknown"
+      "verdict": "unknown",
+      "continuous": {
+        "baseline": {
+          "runs": [
+            2980
+          ],
+          "min": 2980,
+          "median": 2980,
+          "max": 2980
+        },
+        "candidate": {
+          "runs": [
+            3010
+          ],
+          "min": 3010,
+          "median": 3010,
+          "max": 3010
+        },
+        "delta": 30,
+        "delta_percent": 1.0,
+        "verdict": "unknown"
+      }
     },
     {
       "metric": "raster_us.p99",
@@ -171,7 +322,28 @@
       },
       "delta": 5586,
       "delta_percent": 153.8,
-      "verdict": "unknown"
+      "verdict": "unknown",
+      "continuous": {
+        "baseline": {
+          "runs": [
+            3633
+          ],
+          "min": 3633,
+          "median": 3633,
+          "max": 3633
+        },
+        "candidate": {
+          "runs": [
+            9219
+          ],
+          "min": 9219,
+          "median": 9219,
+          "max": 9219
+        },
+        "delta": 5586,
+        "delta_percent": 153.8,
+        "verdict": "unknown"
+      }
     },
     {
       "metric": "janky_frame_percent",
@@ -194,7 +366,28 @@
       },
       "delta": -2.2,
       "delta_percent": -4.7,
-      "verdict": "unknown"
+      "verdict": "unknown",
+      "continuous": {
+        "baseline": {
+          "runs": [
+            46.0
+          ],
+          "min": 46.0,
+          "median": 46.0,
+          "max": 46.0
+        },
+        "candidate": {
+          "runs": [
+            44.7
+          ],
+          "min": 44.7,
+          "median": 44.7,
+          "max": 44.7
+        },
+        "delta": -1.3,
+        "delta_percent": -2.8,
+        "verdict": "unknown"
+      }
     }
   ],
   "rows_observed": 7,
@@ -204,7 +397,7 @@
     "flox cannot tell whether the runs exercised the same screens with the same gestures. A difference in what was done shows up as a difference in the metrics.",
     "A metric is improved or regressed only when every candidate run is on one side of every baseline run. When the runs overlap the verdict is no_clear_change, whatever the medians say.",
     "With one run on a side there is no measure of how much the metrics vary between runs, so every verdict is unknown. Record at least two runs a side, and four for a verdict worth trusting.",
-    "The candidate runs rendered 89% fewer frames than the baseline runs (medians 47 and 418). Their percentiles describe a different mix of frames, so a small shift in one can come from that alone.",
+    "The candidate runs rendered 89% fewer frames than the baseline runs (medians 47 and 418). Their percentiles describe a different mix of frames, so a small shift in one can come from that alone. per_second has the frames and the total build and raster time of a second. Fewer frames can be needless drawing that stopped or smoothness that was lost; flox cannot tell which was meant.",
     "The shortest run has 47 frames. With fewer than 100 frames, p99 is the single slowest frame."
   ]
 }

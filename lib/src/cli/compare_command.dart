@@ -128,7 +128,15 @@ final class CompareCommand extends EvidenceCommand {
           final (frames, framesFile) = saved.frames();
           inputs.add(framesFile);
           recordings.add(saved.metadata);
-          return Run.of(path, frames, saved.metadata.refreshRateHz);
+          return Run.of(
+            path,
+            frames,
+            saved.metadata.refreshRateHz,
+            recordedDurationUs: saved.metadata.recordedDurationUs,
+            cpuLimitPercent:
+                saved.metadata.provenance['cpu_limit_percent'] as int?,
+            thermalStatus: saved.metadata.provenance['thermal_status'] as int?,
+          );
         }(),
     ];
     final baseline = load('baseline');
@@ -175,16 +183,23 @@ final class CompareCommand extends EvidenceCommand {
             1)
           'The recordings were not all driven by the same --run command, '
               'so they may not show the same interaction.',
+        // Where the CPU limits are known they say more than the status, and
+        // are mentioned below.
         if ({
               for (final r in recordings)
                 if (r.provenance['thermal_status'] case final int status)
                   status,
             }
-            case final statuses when statuses.length > 1)
+            case final statuses
+            when statuses.length > 1 &&
+                recordings.any(
+                  (r) => r.provenance['cpu_limit_percent'] == null,
+                ))
           'The recordings were made at different thermal statuses '
               '(${(statuses.toList()..sort()).join(', ')}). A device that '
               'limits its own speed renders slower whatever the code, so '
-              'record both sides again on a cool device.',
+              'record both sides again on a cool device '
+              '(`record --cool-down`).',
         if ([
               for (final r in recordings)
                 if (r.provenance['cpu_limit_percent'] case final int limit)
@@ -195,8 +210,9 @@ final class CompareCommand extends EvidenceCommand {
               'as little as ${limits.reduce((a, b) => a < b ? a : b)}% of '
               'their top frequency (cpu_limit_percent), as it does on a '
               'warm device. The limit moves from minute to minute, so the '
-              'two sides did not run at the same speed whatever the code. '
-              'Record both again on a device that has rested.',
+              'runs did not all have the same speed whatever the code. '
+              'Record both sides again on a device that has cooled '
+              '(`record --cool-down`) before trusting a small difference.',
         if (recordings.any((r) => r.widgetTracing))
           'Some of these recordings were made with --trace-widgets. The '
               'tracing takes the UI thread time that depends on how many '

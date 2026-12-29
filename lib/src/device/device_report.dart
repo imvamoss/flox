@@ -95,7 +95,10 @@ List<String> deviceLimitations(DeviceCapture? capture) {
       'The display changed its refresh rate $switches '
           '${switches == 1 ? 'time' : 'times'} meanwhile. A frame it '
           'showed while running slower is counted as late.',
-    if (thermalStatus != null && thermalStatus > 0)
+    // A device that has cooled frees its CPU minutes before its status is
+    // back at 0, and is as fast then as a cool one.
+    if (thermalStatus != null &&
+        thermalStatus > (cpuLimit != null && cpuLimit >= 100 ? 1 : 0))
       switch (_worstName(capture!)) {
         null =>
           'The device reported thermal status $thermalStatus: it was '

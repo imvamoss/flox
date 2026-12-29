@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
+import '../device/cool_down.dart';
 import '../device/device_capture.dart';
 import '../device/device_channel.dart';
 import '../device/device_connect.dart';
@@ -30,12 +31,16 @@ final class RecordCommand extends EvidenceCommand {
     DateTime Function() now = DateTime.now,
     StringSink? progress,
     Duration timelineInterval = const Duration(seconds: 1),
+    Duration coolDownPoll = const Duration(seconds: 3),
+    Duration resumeDelay = const Duration(seconds: 2),
     ScenarioRunner scenario = runScenario,
     DeviceConnector device = connectDevice,
   }) : _connect = connect,
        _device = device,
        _scenario = scenario,
        _timelineInterval = timelineInterval,
+       _coolDownPoll = coolDownPoll,
+       _resumeDelay = resumeDelay,
        _environment = environment ?? Platform.environment,
        _now = now,
        _progress = progress {
@@ -91,6 +96,16 @@ final class RecordCommand extends EvidenceCommand {
             'Xcode\'s xctrace on iOS, which adds some seconds to every '
             'recording.',
       );
+    argParser.addOption(
+      'cool-down',
+      valueHelp: 'longest wait',
+      help:
+          'Before each recording, wait until the device is not slowing '
+          'itself down, for at most this long, e.g. 5m. Recordings to '
+          'compare then start alike. The app is in the background '
+          'meanwhile, so that it does not keep the device warm, and comes '
+          'back by itself. Android only.',
+    );
     argParser.addFlag(
       'cpu-samples',
       defaultsTo: true,
@@ -125,6 +140,13 @@ final class RecordCommand extends EvidenceCommand {
   /// buffer holds about 32,000 events, three seconds of a busy 120 Hz
   /// screen; a second between reads leaves room for the read itself.
   final Duration _timelineInterval;
+
+  /// How often the device is asked whether it has cooled.
+  final Duration _coolDownPoll;
+
+  /// How long an app that came back to the screen gets to draw itself there
+  /// before it is recorded.
+  final Duration _resumeDelay;
 
   /// The events one read should find: half of what the app's buffer holds,
   /// so that the read itself can take as long again.
@@ -173,6 +195,7 @@ final class RecordCommand extends EvidenceCommand {
     final top = parseTop(argResults!);
     final command = argResults!.option('run');
     final repeat = _parseRepeat(command);
+    final longestWait = _parseCoolDown();
     final serviceUri = resolveServiceUri(
       uri: argResults!.option('uri'),
       uriFile: argResults!.option('uri-file')!,
@@ -182,7 +205,21 @@ final class RecordCommand extends EvidenceCommand {
       argResults!.option('out') ?? _defaultDirectory(createdAt),
     );
 
-    final app = await _connect(serviceUri);
+    final traceWidgets = argResults!.flag('trace-widgets');
+    var app = await _connect(serviceUri);
+    var connected = true;
+    Future<void> prepare() async {
+      if (traceWidgets && !await app.traceWidgets()) {
+        throw const Failure(
+          FailureCode.unavailableCapability,
+          'The app did not switch widget tracing on.',
+          remediation:
+              'Record without --trace-widgets. The slices view still shows '
+              'the build, layout and paint time of each frame.',
+        );
+      }
+    }
+
     try {
       if (app.buildMode == BuildMode.debug) {
         throw const Failure(
@@ -193,16 +230,7 @@ final class RecordCommand extends EvidenceCommand {
         );
       }
       final refreshRateHz = await app.displayRefreshRate();
-      final traceWidgets = argResults!.flag('trace-widgets');
-      if (traceWidgets && !await app.traceWidgets()) {
-        throw const Failure(
-          FailureCode.unavailableCapability,
-          'The app did not switch widget tracing on.',
-          remediation:
-              'Record without --trace-widgets. The slices view still shows '
-              'the build, layout and paint time of each frame.',
-        );
-      }
+      await prepare();
 
       DeviceChannel? device;
       String? deviceUnavailable;
@@ -218,20 +246,56 @@ final class RecordCommand extends EvidenceCommand {
         }
       }
 
-      Future<_Take> take(Directory into, String label) => _take(
-        app,
-        device: device,
-        deviceUnavailable: deviceUnavailable,
-        into: into,
-        label: label,
-        duration: duration,
-        command: command,
-        refreshRateHz: refreshRateHz,
-        traceWidgets: traceWidgets,
-        cpuSamples: argResults!.flag('cpu-samples'),
-        createdAt: _now(),
-        top: top,
+      // Android stops an app that is off the screen for a while, and the
+      // connection with it. So there is none during the wait.
+      Future<CoolDown> cool(Duration longest, String label) => _coolDown(
+        device,
+        label,
+        longest,
+        leave: () async {
+          connected = false;
+          await app.close();
+          await device!.sendToBack();
+        },
+        comeBack: () async {
+          if (!await device!.bringToFront()) {
+            throw const Failure(
+              FailureCode.unavailableCapability,
+              'The app did not come back to the screen after the device had '
+              'cooled.',
+              remediation:
+                  'Look at the device: unlock it, or close what covers the '
+                  'app. When the app is gone, start it again. Then record '
+                  'again.',
+            );
+          }
+          await Future<void>.delayed(_resumeDelay);
+          app = await _connect(serviceUri);
+          connected = true;
+          await prepare();
+        },
       );
+
+      Future<_Take> take(Directory into, String label) async {
+        final cooled =
+            longestWait == null ? null : await cool(longestWait, label);
+        // `app` is another connection after a wait.
+        return _take(
+          app,
+          cooled: cooled,
+          device: device,
+          deviceUnavailable: deviceUnavailable,
+          into: into,
+          label: label,
+          duration: duration,
+          command: command,
+          refreshRateHz: refreshRateHz,
+          traceWidgets: traceWidgets,
+          cpuSamples: argResults!.flag('cpu-samples'),
+          createdAt: _now(),
+          top: top,
+        );
+      }
 
       if (repeat == 1) return (await take(directory, 'Recording')).report;
 
@@ -250,6 +314,7 @@ final class RecordCommand extends EvidenceCommand {
               metrics: take.report.metrics,
               scenarioElapsedUs: take.scenario!.elapsed.inMicroseconds,
               device: take.capture,
+              coolDown: take.coolDown,
             ),
         ],
         top: top,
@@ -271,13 +336,27 @@ final class RecordCommand extends EvidenceCommand {
         ],
       );
     } finally {
-      await app.close();
+      if (connected) await app.close();
     }
   }
 
   static const _cutShort =
       'The --run command was still running when the recording reached '
       '--duration, and was stopped there.';
+
+  Duration? _parseCoolDown() {
+    final text = argResults!.option('cool-down');
+    if (text == null) return null;
+    if (!argResults!.flag('device-stats')) {
+      throw const Failure(
+        FailureCode.invalidInput,
+        '--cool-down asks the device how warm it is, which '
+        '--no-device-stats forbids.',
+        remediation: 'Remove one of the two.',
+      );
+    }
+    return parseDuration(text, option: '--cool-down');
+  }
 
   int _parseRepeat(String? command) {
     final text = argResults!.option('repeat')!;
@@ -317,6 +396,7 @@ final class RecordCommand extends EvidenceCommand {
     required double? refreshRateHz,
     required bool traceWidgets,
     required bool cpuSamples,
+    required CoolDown? cooled,
     required DateTime createdAt,
     required int top,
   }) async {
@@ -462,6 +542,7 @@ final class RecordCommand extends EvidenceCommand {
             'cpu_limit_percent': limit,
           if (deviceUnavailable != null)
             'device_unavailable': deviceUnavailable,
+          if (cooled != null) 'cool_down': cooled.toJson(),
           if (app.startedCpuProfiler) 'cpu_profiler_started': true,
           if (!cpuSamples) 'cpu_samples': false,
           if (cpu != null) 'cpu_samples_read_us': cpuRead.elapsedMicroseconds,
@@ -493,10 +574,12 @@ final class RecordCommand extends EvidenceCommand {
         recording: recording,
         scenario: scenario,
         capture: capture,
+        coolDown: cooled,
         report: frameReport(
           frames: frames,
           refreshRateHz: refreshRateHz,
           clockStartUs: clockStartUs,
+          recordedDurationUs: recording.recordedDurationUs,
           timelineReads: timelineReadSpans.length,
           scenarioCutShort: recording.scenarioCutShort,
           cpuProfilerStarted: recording.cpuProfilerStarted,
@@ -504,6 +587,8 @@ final class RecordCommand extends EvidenceCommand {
           widgetTracing: recording.widgetTracing,
           device: capture,
           deviceUnavailable: recording.deviceUnavailable,
+          stillWarm: recording.stillWarm,
+          leftScreen: recording.leftScreen,
           timeline: timeline,
           top: top,
           inputs: [
@@ -533,6 +618,42 @@ final class RecordCommand extends EvidenceCommand {
         // The failure that led here is the one to report.
       }
       rethrow;
+    }
+  }
+
+  /// Waits for the device to cool, for [longest] at most or until Ctrl-C.
+  Future<CoolDown> _coolDown(
+    DeviceChannel? device,
+    String label,
+    Duration longest, {
+    required Future<void> Function() leave,
+    required Future<void> Function() comeBack,
+  }) async {
+    // The limitations say why there is no device to ask.
+    if (device == null) {
+      return const CoolDown(
+        waited: Duration.zero,
+        stillWarm: 'it could not be asked',
+      );
+    }
+    final wait = _Window(longest);
+    try {
+      return await coolDown(
+        device,
+        giveUp: wait.closed,
+        leave: leave,
+        comeBack: comeBack,
+        poll: _coolDownPoll,
+        onWait:
+            (reason) => _progress?.writeln(
+              '$label waits until the device has cooled, for '
+              '${argResults!.option('cool-down')} at most: $reason. The app '
+              'leaves the screen meanwhile and comes back by itself; Ctrl-C '
+              'records now.',
+            ),
+      );
+    } finally {
+      wait.close();
     }
   }
 
@@ -599,6 +720,7 @@ final class _Take {
     required this.recording,
     required this.scenario,
     required this.capture,
+    required this.coolDown,
     required this.report,
   });
 
@@ -610,6 +732,9 @@ final class _Take {
 
   /// Null when the device's own statistics were not read.
   final DeviceCapture? capture;
+
+  /// Null when it was not asked for.
+  final CoolDown? coolDown;
   final Evidence report;
 }
 
