@@ -4,6 +4,7 @@ final class ThermalState {
     required this.status,
     this.batteryCelsius,
     this.skinCelsius,
+    this.skinThrottlingCelsius,
     this.cpuCelsius,
     this.gpuCelsius,
     this.cpuLimitPercent,
@@ -14,6 +15,7 @@ final class ThermalState {
     status: json['status'] as int,
     batteryCelsius: (json['battery_c'] as num?)?.toDouble(),
     skinCelsius: (json['skin_c'] as num?)?.toDouble(),
+    skinThrottlingCelsius: (json['skin_throttling_c'] as num?)?.toDouble(),
     cpuCelsius: (json['cpu_c'] as num?)?.toDouble(),
     gpuCelsius: (json['gpu_c'] as num?)?.toDouble(),
     cpuLimitPercent: (json['cpu_limit_percent'] as List<Object?>?)?.cast<int>(),
@@ -30,6 +32,10 @@ final class ThermalState {
   /// The temperature of the device's surface as the system estimates it:
   /// the one its thermal status follows. Android only.
   final double? skinCelsius;
+
+  /// The surface temperature from which on the system slows the device down.
+  /// Android only.
+  final double? skinThrottlingCelsius;
 
   /// The hottest of the CPU's sensors, and of the GPU's. They follow the
   /// load within seconds, where the battery takes minutes. Android only.
@@ -49,6 +55,8 @@ final class ThermalState {
     'status': status,
     'battery_c': batteryCelsius,
     if (skinCelsius != null) 'skin_c': skinCelsius,
+    if (skinThrottlingCelsius != null)
+      'skin_throttling_c': skinThrottlingCelsius,
     if (cpuCelsius != null) 'cpu_c': cpuCelsius,
     if (gpuCelsius != null) 'gpu_c': gpuCelsius,
     if (cpuLimitPercent != null) 'cpu_limit_percent': cpuLimitPercent,

@@ -54,12 +54,17 @@ dart pub global activate --source git https://github.com/imvamoss/flox
 ```
 
 Pub puts the `flox` command in `~/.pub-cache/bin`; add that directory to
-`PATH` if it is not there yet. To work on flox itself, install from a
-checkout instead:
+`PATH` if it is not there yet. To work on flox itself, compile a checkout
+into a directory on your `PATH`, and again after each change:
 
 ```console
-dart pub global activate --source path .
+dart compile exe bin/flox.dart -o <directory on PATH>/flox
 ```
+
+Do not use `dart pub global activate --source path` for this. A command
+installed that way resolves its dependencies on every start and pub prints
+that to standard output, before the JSON and before the first message of the
+MCP server.
 
 Set `FLOX_FLUTTER="fvm flutter"`, or pass `--flutter`, to use another
 Flutter command.
@@ -285,6 +290,36 @@ to 1.53 ms in order, while the skin temperature rose by one degree and the
 system reported no throttling at all. The spread of such runs is not noise,
 and their median describes a device that was changing.
 
+### Waiting for the device to cool
+
+On Android, `--cool-down <longest wait>` holds each recording back until the
+device is not slowing itself down and has some room to warm up:
+
+```console
+flox record --run ./scroll.sh --repeat 4 --cool-down 5m --out before
+```
+
+The recording begins when the system allows every CPU core its top frequency
+and the surface of the device is a degree or more below the temperature at
+which it begins to throttle, which the device itself names, or has not cooled
+any further for half a minute. Where the limits cannot be read, the thermal
+status has to be 0. The wait is for each run, and
+`cool_down_us` in the rows says how long it was. When the time is up, or on
+Ctrl-C, the recording goes ahead and a limitation says why the device was
+still warm.
+
+While it waits, flox takes the app off the screen, as the home button does,
+because an app with an animation draws all the time and keeps the device
+warm. Then it brings the app back, connects again and records two seconds
+later. The app keeps running, but one that reloads or locks itself when it
+comes back does not show the screen it left: begin the `--run` command by going to
+the screen to measure. A limitation says which recordings this concerns.
+Without a need to wait, the app stays where it is.
+
+Keep the screen of the device on meanwhile ("Stay awake" in the developer
+options): a device whose screen went off gives a failure. On iOS the device
+cannot be asked, and a limitation says so.
+
 ### Long recordings
 
 The VM keeps CPU samples and timeline events in fixed-size buffers and
@@ -394,6 +429,52 @@ and `limitations`.
 - `rows` lists janky frames worst first, up to `--top`; `rows_observed` is
   how many there were.
 
+### Frames after a pause
+
+When an app has nothing to draw, it rests, and a device can be slower at the
+first frames after a rest than at the same frames drawn without one. On a
+Pixel 8, the first frame after a pause of a large app took one and a half to
+almost two times as long to raster, with every step of the raster thread
+slower and none called more often. So a screen that pauses more often shows
+higher percentiles though no frame costs more. The frame report has the two
+kinds apart; this is one recording of that app:
+
+```json
+"per_second": {"frames": 74.0, "build_us": 103390, "raster_us": 585930},
+"continuous": {
+  "frame_count": 145,
+  "build_us": {"p50": 1104, "p90": 2006, "p99": 3073, "max": 3376},
+  "raster_us": {"p50": 5975, "p90": 9072, "p99": 11576, "max": 11700},
+  "janky_frame_percent": 15.2
+},
+"after_pauses": {
+  "pause_count": 58,
+  "pause_interval_us": {"median": 49915, "steady_percent": 68},
+  "frame_count": 153,
+  "build_us": {"p50": 1267, "p90": 2954, "p99": 3799, "max": 3977},
+  "raster_us": {"p50": 8928, "p90": 12886, "p99": 15123, "max": 15573},
+  "janky_frame_percent": 61.4
+}
+```
+
+- A pause is one refresh interval of the display or longer with no frame in
+  progress. Waiting for a frame that is late is not a pause.
+- `after_pauses` has the frames that began within 50 ms of the end of a
+  pause, `continuous` all others. Every frame is in one of them. The first
+  frame of a recording is in `continuous`, since nothing says what came
+  before it.
+- `pause_interval_us` is the middle time from the end of one pause to the
+  end of the next, and `steady_percent` how many of these times are within
+  half a refresh of it. Near 100, something asks for frames in a rhythm: a
+  timer, or an animated image.
+- `per_second` is the number of frames, and the build and raster time of
+  all of them, for each second of the recording: what the drawing costs the
+  device, however it is spread over frames.
+
+A frame after a pause can also be slow because heavy work begins there, such
+as a screen that opens after a tap. `continuous` leaves that out too, so it
+explains the metrics over all frames and does not replace them.
+
 ### The CPU and slice views
 
 The VM samples only threads that run Dart code, so a raster problem does not
@@ -472,6 +553,7 @@ each run, the median of each side, and a verdict for each metric:
 | `improved` | Every candidate run is better than every baseline run |
 | `regressed` | Every candidate run is worse than every baseline run |
 | `no_clear_change` | The runs overlap, whatever the medians say |
+| `device_limited` | The sides separate, but the device was held back more on the slower one |
 | `unknown` | A side has one run, so the variation between runs is not known |
 
 Two sets of runs of the same build can separate by chance.
@@ -481,14 +563,50 @@ build of the example gave `no_clear_change` for all seven metrics, and a
 build with a quarter of the work per item gave `improved` for build p90
 (20.0 ms to 11.3 ms) and the janky share (45.8% to 28.7%).
 
+### When the device was warm on one side
+
+A warm device limits its CPU, and frames get slower whatever the code. How
+much cannot be worked out: with its cores limited to about half their top
+frequency, a Pixel 8 scrolled the same build of the example with 130 frames
+instead of 340, and a median build of 25 ms instead of 1.6 ms, because an app
+that falls behind builds more in each frame. So `compare` gives `improved` or
+`regressed` only when at least two runs on each side were made without the
+slower side being held back more than the faster one, by `cpu_limit_percent`
+where the device tells it and by `thermal_status` otherwise. Everything else
+that separates is `device_limited`, and says nothing about the change. Two
+limits within a tenth of each other count as the same.
+
+An improvement measured on the warmer side stands: the device cannot have
+caused it.
+
+### When one side pauses more often
+
+A change can alter how often the app draws, and with it the mix of frames
+that the percentiles describe. Each row therefore has a second verdict under
+`continuous`, over the frames that did not
+[follow a pause](#frames-after-a-pause), and a limitation names the metrics
+whose verdict differs between the two. In one comparison of a large app, a
+change that took needless rebuilds away gave `regressed` for raster p90
+(8.5 ms to 11.6 ms) and `no_clear_change` under `continuous` (8.5 ms to
+8.4 ms): the new build paused 58 times in four seconds, the old one never.
+
+`per_second` has the frames and the total build and raster time of a second
+on each side. `compare` points at it when one side rendered over 20% more
+frames than the other, or at least 10% more in every run. Fewer frames can
+be needless drawing that stopped or smoothness that was lost, and only
+someone who knows what the change was meant to do can say which.
+
+`continuous` is null when a run has fewer than 30 such frames.
+
 ### Keeping the runs comparable
 
 Runs are only comparable when they do the same thing on a device in the
 same state.
 
-- **Record both sides close together.** A phone that has warmed up
-  throttles its CPU: on the Pixel 8 the same build of the example took
-  30 ms per item instead of 17 ms after a spell of heavy use.
+- **Record both sides with [`--cool-down`](#waiting-for-the-device-to-cool)**
+  and close together. A phone that has warmed up throttles its CPU: on the
+  Pixel 8 the same build of the example took 30 ms per item instead of 17 ms
+  after a spell of heavy use.
 - **Drive both sides with the same `--run` command.** On the Pixel 8, two
   sets of four scripted runs of one build rendered 360 to 396 frames each
   and compared as `no_clear_change` on all seven metrics.
@@ -650,10 +768,17 @@ the app:
 `wait_us` is time a thread was ready to run and had no CPU, which tells a
 busy device from slow code.
 
+A device that has cooled keeps its thermal status at 1 for minutes after it
+freed its CPU. The Pixel 8 scrolled the example as fast then as before it was
+warm, so a status of 1 with a limit of 100 is no reason for concern.
+`skin_throttling_c` is the surface temperature at which throttling begins.
+
 **Warnings.** A recording made while the device limited its own speed says
-so. `compare` warns when its two sides were recorded at different thermal
-statuses, when the CPU was limited for any of them, and when the runs of a
-side drifted in the order they were recorded.
+so. `compare` withholds a verdict that this can explain
+([`device_limited`](#when-the-device-was-warm-on-one-side)), and warns when
+the CPU was limited for any recording, when the thermal statuses differ on a
+device that does not tell its limits, and when the runs of a side drifted in
+the order they were recorded.
 
 ### iOS
 

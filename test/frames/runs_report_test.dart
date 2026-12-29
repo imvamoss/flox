@@ -10,6 +10,7 @@ void main() {
     recording: name,
     scenarioElapsedUs: 1000,
     device: device,
+    coolDown: null,
     metrics:
         frameReport(
           frames: [

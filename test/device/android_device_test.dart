@@ -133,6 +133,41 @@ Current cooling devices from HAL:
       ));
     });
 
+    test('parseSkinThrottling reads where light throttling begins', () {
+      const thresholds = '''
+	TemperatureThreshold{mType=0, mName=BIG, mHotThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=3, mName=VIRTUAL-SKIN, mHotThrottlingThresholds=[NaN, 39.0, 43.0, 45.0, 46.5, 52.0, 55.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+''';
+      expect(parseSkinThrottling(thresholds), 39.0);
+      expect(parseSkinThrottling(thresholds.replaceAll('39.0', 'NaN')), isNull);
+      expect(parseSkinThrottling(''), isNull);
+    });
+
+    test('parseFocusedPackages', () {
+      expect(
+        parseFocusedPackages(
+          '  mCurrentFocus=Window{9a9b73e u0 com.example.app/'
+          'com.example.app.MainActivity}\n'
+          '  mCurrentFocus=null\n',
+        ),
+        {'com.example.app'},
+      );
+      expect(
+        parseFocusedPackages(
+          '  mCurrentFocus=Window{77aa u0 NotificationShade}\n',
+        ),
+        isEmpty,
+      );
+      expect(parseFocusedPackages(''), isEmpty);
+    });
+
+    test('parseScreenOn', () {
+      expect(parseScreenOn('Power\n  mWakefulness=Awake\n'), isTrue);
+      expect(parseScreenOn('  mWakefulness=Dozing\n'), isFalse);
+      expect(parseScreenOn('  mWakefulness=Asleep\n'), isFalse);
+      expect(parseScreenOn(''), isNull);
+    });
+
     test('parseCpuLimits gives each group of cores its allowed share', () {
       expect(
         parseCpuLimits(

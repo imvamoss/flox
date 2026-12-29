@@ -13,6 +13,19 @@ abstract interface class DeviceChannel {
   /// What the device saw since [begin]. Parts it could not give are null.
   Future<DeviceCapture> end();
 
+  /// How warm the device is now, for one that can be asked at any time.
+  Future<ThermalState?> thermal();
+
+  /// Whether the device's screen is on.
+  Future<bool?> screenOn();
+
+  /// Takes the app off the screen without ending it, so that it stops
+  /// drawing.
+  Future<void> sendToBack();
+
+  /// Brings the app back as it was. False when it did not come.
+  Future<bool> bringToFront();
+
   /// The memory of the app's process by category, in bytes.
   Future<Map<String, int>?> processMemory();
 }

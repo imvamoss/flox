@@ -4,6 +4,7 @@ import '../device/device_capture.dart';
 import '../device/device_report.dart';
 import '../output/envelope.dart';
 import '../timeline/ui_stalls.dart';
+import 'frame_pauses.dart';
 import 'frame_timing.dart';
 
 /// Refresh rate assumed when the device does not report one.
@@ -27,11 +28,22 @@ String? slowCpuSamplesRead(int? readUs, {bool eachRun = false}) =>
             'metrics are not affected. Recordings that only `compare` will '
             'read can go without the samples (`record --no-cpu-samples`).';
 
+/// What to say of recordings that the app came back to the screen for.
+/// [runs] names the ones among repeated runs.
+String appLeftScreen([String? runs]) =>
+    'The app was in the background while the device cooled (--cool-down), '
+    'and came back just before ${runs ?? 'the recording'}. An app that '
+    'reloads or locks itself when it comes back does not show the screen it '
+    'left, so check what it shows.';
+
 /// Summarizes [frames] against the frame budget of the display.
 ///
 /// Metrics cover every frame. Rows are the janky frames, worst first, capped
 /// at [top]. [clockStartUs] is the device clock when recording began; frame
 /// offsets are relative to it, or to the first frame when it is unknown.
+///
+/// [recordedDurationUs] is how long the recording lasted; without it the
+/// report gives no totals per second.
 ///
 /// [timeline] is the recording's timeline events when it kept them. They
 /// show what the frames cannot: the UI thread held up with no frame drawn.
@@ -40,6 +52,7 @@ Evidence frameReport({
   required double? refreshRateHz,
   required int top,
   int? clockStartUs,
+  int? recordedDurationUs,
   int timelineReads = 0,
   bool scenarioCutShort = false,
   bool cpuProfilerStarted = false,
@@ -47,6 +60,8 @@ Evidence frameReport({
   bool widgetTracing = false,
   DeviceCapture? device,
   String? deviceUnavailable,
+  String? stillWarm,
+  bool leftScreen = false,
   List<Map<String, Object?>>? timeline,
   List<InputRef> inputs = const [],
   Map<String, Object?> provenance = const {},
@@ -69,6 +84,23 @@ Evidence frameReport({
   });
 
   final stalls = timeline == null ? null : uiStalls(timeline, frames);
+  final byPause = splitByPauses(frames, refreshIntervalUs: budgetUs);
+  Map<String, Object?>? interval(Rhythm? rhythm) =>
+      rhythm == null
+          ? null
+          : {'median': rhythm.medianUs, 'steady_percent': rhythm.steadyPercent};
+  final pauses = rhythmOf(byPause.pauseEndsUs, refreshIntervalUs: budgetUs);
+  Map<String, Object?> summary(List<FrameTiming> part) => {
+    'frame_count': part.length,
+    'build_us': _distribution([for (final frame in part) frame.buildUs]),
+    'raster_us': _distribution([for (final frame in part) frame.rasterUs]),
+    'janky_frame_percent': _percent(
+      part.where((frame) => slowBuild(frame) || slowRaster(frame)).length,
+      part.length,
+    ),
+  };
+  final continuous = summary(byPause.continuous);
+  final afterPauses = summary(byPause.afterPauses);
 
   return Evidence(
     inputs: inputs,
@@ -82,10 +114,28 @@ Evidence frameReport({
       'slow_build_count': frames.where(slowBuild).length,
       'slow_raster_count': frames.where(slowRaster).length,
       'janky_frame_count': janky.length,
-      'janky_frame_percent':
-          frames.isEmpty
+      'janky_frame_percent': _percent(janky.length, frames.length),
+      'per_second':
+          recordedDurationUs == null || recordedDurationUs <= 0
               ? null
-              : (janky.length * 1000 / frames.length).round() / 10,
+              : {
+                'frames':
+                    (frames.length * 1e7 / recordedDurationUs).round() / 10,
+                'build_us': _perSecond(
+                  frames.map((frame) => frame.buildUs),
+                  recordedDurationUs,
+                ),
+                'raster_us': _perSecond(
+                  frames.map((frame) => frame.rasterUs),
+                  recordedDurationUs,
+                ),
+              },
+      'continuous': continuous,
+      'after_pauses': {
+        'pause_count': byPause.pauseEndsUs.length,
+        'pause_interval_us': interval(pauses),
+        ...afterPauses,
+      },
       'display':
           device?.display == null ? null : displaySummary(device!.display!, hz),
       'display_rate':
@@ -131,11 +181,23 @@ Evidence frameReport({
           'screen; display or display_rate, when the device gave one, '
           'says what was shown.',
       ...deviceLimitations(device),
+      if (stillWarm != null)
+        'The recording began without the device known to be cool '
+            '(--cool-down): $stillWarm.',
+      if (leftScreen) appLeftScreen(),
       if (deviceUnavailable != null)
         'The device\'s own statistics (what reached the screen, thermal '
             'status, thread times) were not read: $deviceUnavailable.',
       'Flutter renders a frame only when something changes, so time the app '
           'spent idle is not represented.',
+      if (_slowerAfterPauses(continuous, afterPauses) case final slower?)
+        '${byPause.afterPauses.length} of the ${frames.length} frames came '
+            'within ${pauseSettlingUs ~/ 1000} ms of a pause (after_pauses), '
+            'and took longer than those drawn without one (continuous): '
+            '$slower. Either heavier work begins there, such as a screen '
+            'opening, or the device is slower at the same work right after '
+            'a rest. In the second case a screen that pauses more often '
+            'looks slower though no frame costs more.',
       if (stalls != null && stalls.isNotEmpty)
         'The UI thread was held up: it spent '
             '${(stalls.first.durationUs / 1000).round()} ms in '
@@ -180,6 +242,40 @@ Evidence frameReport({
 
 /// How many stalls the metrics name.
 const _stallsListed = 3;
+
+/// How much longer the slower frames after a pause took than the slower ones
+/// of the others, in words; null when neither half of the pipeline took
+/// [_slowerAfterPausePercent] longer, or when there are too few frames on
+/// either side to say.
+String? _slowerAfterPauses(
+  Map<String, Object?> continuous,
+  Map<String, Object?> afterPauses,
+) {
+  if ((continuous['frame_count'] as int) < _minFramesToContrast ||
+      (afterPauses['frame_count'] as int) < _minFramesToContrast) {
+    return null;
+  }
+  final parts = <String>[];
+  for (final phase in ['build_us', 'raster_us']) {
+    final without = (continuous[phase] as Map<String, Object?>)['p90'] as int;
+    final after = (afterPauses[phase] as Map<String, Object?>)['p90'] as int;
+    if (after * 100 >= without * (100 + _slowerAfterPausePercent)) {
+      parts.add('$phase.p90 $after against $without');
+    }
+  }
+  return parts.isEmpty ? null : parts.join(', ');
+}
+
+const _slowerAfterPausePercent = 20;
+const _minFramesToContrast = 20;
+
+/// [count] as a percentage of [total], to one decimal; null of nothing.
+num? _percent(int count, int total) =>
+    total == 0 ? null : (count * 1000 / total).round() / 10;
+
+/// The sum of [valuesUs] for each second of [durationUs].
+int _perSecond(Iterable<int> valuesUs, int durationUs) =>
+    (valuesUs.fold(0, (sum, us) => sum + us) * 1e6 / durationUs).round();
 
 int _worstPhaseUs(FrameTiming frame) => math.max(frame.buildUs, frame.rasterUs);
 

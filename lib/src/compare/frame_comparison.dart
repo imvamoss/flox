@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import '../frames/frame_pauses.dart';
 import '../frames/frame_report.dart';
 import '../frames/frame_timing.dart';
 import '../frames/runs_report.dart';
@@ -12,19 +15,38 @@ const comparedMetrics = [
   'raster_us.p50',
   'raster_us.p90',
   'raster_us.p99',
-  'janky_frame_percent',
+  _jankyShare,
 ];
+
+const _jankyShare = 'janky_frame_percent';
+
+/// The fewest frames drawn without a pause that a run needs for its metrics
+/// over those frames to be compared.
+const minContinuousFrames = 30;
 
 /// The frame metrics of one recording.
 final class Run {
-  Run._(this.recording, this.frameCount, this._values);
+  Run._(
+    this.recording, {
+    required this.frameCount,
+    required this.afterPauseCount,
+    required this.perSecond,
+    required this.cpuLimitPercent,
+    required this.thermalStatus,
+    required Map<String, num> values,
+    required Map<String, num>? continuous,
+  }) : _values = values,
+       _continuous = continuous;
 
   /// Summarizes [frames] exactly as the frame report does.
   factory Run.of(
     String recording,
     List<FrameTiming> frames,
-    double? refreshRateHz,
-  ) {
+    double? refreshRateHz, {
+    int? recordedDurationUs,
+    int? cpuLimitPercent,
+    int? thermalStatus,
+  }) {
     if (frames.isEmpty) {
       throw Failure(
         FailureCode.invalidInput,
@@ -37,24 +59,58 @@ final class Run {
         frameReport(
           frames: frames,
           refreshRateHz: refreshRateHz,
+          recordedDurationUs: recordedDurationUs,
           top: 0,
         ).metrics;
-    return Run._(recording, frames.length, {
+    Map<String, num> read(Map<String, Object?> from) => {
       for (final metric in comparedMetrics)
         metric:
             metric
                     .split('.')
                     .fold<Object?>(
-                      metrics,
+                      from,
                       (node, key) => (node as Map<String, Object?>)[key],
                     )
                 as num,
-    });
+    };
+    final continuous = metrics['continuous'] as Map<String, Object?>;
+    final continuousCount = continuous['frame_count'] as int;
+    return Run._(
+      recording,
+      frameCount: frames.length,
+      afterPauseCount: frames.length - continuousCount,
+      perSecond: (metrics['per_second'] as Map<String, Object?>?)?.cast(),
+      cpuLimitPercent: cpuLimitPercent,
+      thermalStatus: thermalStatus,
+      values: read(metrics),
+      continuous:
+          continuousCount < minContinuousFrames ? null : read(continuous),
+    );
   }
 
   final String recording;
   final int frameCount;
+
+  /// How many of the frames came right after a pause of the app.
+  final int afterPauseCount;
+
+  /// Frames, and build and raster time, for each second of the recording;
+  /// null when its length is not known.
+  final Map<String, num>? perSecond;
+
+  /// The smallest share of its top frequency that the system allowed any
+  /// group of CPU cores; null when the device did not say.
+  final int? cpuLimitPercent;
+
+  /// The higher of the thermal statuses at the two ends of the recording;
+  /// null when the device did not say.
+  final int? thermalStatus;
+
   final Map<String, num> _values;
+
+  /// The same metrics over the frames drawn without a pause; null when there
+  /// are fewer than [minContinuousFrames].
+  final Map<String, num>? _continuous;
 
   num operator [](String metric) => _values[metric]!;
 }
@@ -63,7 +119,9 @@ final class Run {
 ///
 /// A metric improved or regressed only when the two sides do not overlap:
 /// every candidate run is better, or worse, than every baseline run. That
-/// needs at least two runs a side; with fewer the verdict is unknown.
+/// needs at least two runs a side; with fewer the verdict is unknown. When
+/// the device held its CPU back more on the slower side, the verdict is
+/// device_limited.
 Evidence frameComparison({
   required List<Run> baseline,
   required List<Run> candidate,
@@ -84,30 +142,56 @@ Evidence frameComparison({
           )
           : null;
 
+  final runs = [...baseline, ...candidate];
+  final comparable = runs.every((run) => run._continuous != null);
+  Map<String, Object?> change(String metric, num Function(Run) read) =>
+      _change(baseline, candidate, read, time: metric != _jankyShare);
   final rows = [
     for (final metric in comparedMetrics)
-      _compare(
-        metric,
-        [for (final run in baseline) run[metric]],
-        [for (final run in candidate) run[metric]],
-        repeated: repeated,
-      ),
+      {
+        'metric': metric,
+        'unit': metric == _jankyShare ? 'percent' : 'us',
+        ...change(metric, (run) => run[metric]),
+        'continuous':
+            comparable
+                ? change(metric, (run) => run._continuous![metric]!)
+                : null,
+      },
   ];
+  // The metrics whose verdict changes without the frames after pauses, by
+  // the verdict they had and the one they get.
+  final changed = <(String, String), List<String>>{};
+  for (final row in rows) {
+    final verdict = row['verdict'] as String;
+    if (row['continuous'] case {'verdict': final String continuous}) {
+      if (continuous == verdict) continue;
+      (changed[(verdict, continuous)] ??= []).add(row['metric'] as String);
+    }
+  }
   List<String> withVerdict(String verdict) => [
     for (final row in rows)
       if (row['verdict'] == verdict) row['metric'] as String,
   ];
-  final frameCounts = [
-    for (final run in [...baseline, ...candidate]) run.frameCount,
-  ]..sort();
-  final framesBefore =
-      _spread([for (final run in baseline) run.frameCount], whole: true).median;
-  final framesAfter =
-      _spread([
-        for (final run in candidate) run.frameCount,
-      ], whole: true).median;
+  final deviceLimited = withVerdict('device_limited');
+  final shortest = runs.map((run) => run.frameCount).reduce(math.min);
+  final before = _spread([
+    for (final run in baseline) run.frameCount,
+  ], whole: true);
+  final after = _spread([
+    for (final run in candidate) run.frameCount,
+  ], whole: true);
   final framesChange =
-      ((framesAfter - framesBefore) * 100 / framesBefore).round();
+      ((after.median - before.median) * 100 / before.median).round();
+  // Runs of one build differ in their frame counts too, so a smaller change
+  // counts only when the two sides do not overlap.
+  final framesDiffer =
+      framesChange.abs() > 20 ||
+      repeated &&
+          framesChange.abs() >= 10 &&
+          (after.max < before.min || after.min > before.max);
+  final shortestContinuous = runs
+      .map((run) => run.frameCount - run.afterPauseCount)
+      .reduce(math.min);
 
   return Evidence(
     inputs: inputs,
@@ -117,6 +201,39 @@ Evidence frameComparison({
       'candidate_runs': candidate.length,
       'baseline_frame_counts': [for (final run in baseline) run.frameCount],
       'candidate_frame_counts': [for (final run in candidate) run.frameCount],
+      'baseline_after_pause_counts': [
+        for (final run in baseline) run.afterPauseCount,
+      ],
+      'candidate_after_pause_counts': [
+        for (final run in candidate) run.afterPauseCount,
+      ],
+      'per_second':
+          runs.any((run) => run.perSecond == null)
+              ? null
+              : {
+                for (final key in ['frames', 'build_us', 'raster_us'])
+                  key: {
+                    for (final (side, of) in [
+                      ('baseline', baseline),
+                      ('candidate', candidate),
+                    ])
+                      side:
+                          _spread([
+                            for (final run in of) run.perSecond![key]!,
+                          ], whole: key != 'frames').toJson(),
+                  },
+              },
+      for (final (key, read) in <(String, int? Function(Run))>[
+        ('cpu_limit_percent', (run) => run.cpuLimitPercent),
+        ('thermal_status', (run) => run.thermalStatus),
+      ])
+        key:
+            runs.any((run) => read(run) == null)
+                ? null
+                : {
+                  'baseline': [for (final run in baseline) read(run)],
+                  'candidate': [for (final run in candidate) read(run)],
+                },
       'improved': withVerdict('improved'),
       'regressed': withVerdict('regressed'),
       'separation_by_chance_percent': chancePercent,
@@ -139,12 +256,34 @@ Evidence frameComparison({
             'cleanly on a metric about $chancePercent% of the time by chance '
             '(separation_by_chance_percent). Four runs a side bring that '
             'under 5%.',
-      if (framesChange.abs() > 20)
+      if (deviceLimited.isNotEmpty)
+        'The sides separate on ${deviceLimited.join(', ')}, but the system '
+            'held the device back more on the slower one '
+            '(cpu_limit_percent, thermal_status), which makes frames slower '
+            'whatever the code. The verdict is device_limited: nothing '
+            'follows about the change. Record both sides again with '
+            '`record --cool-down`.',
+      if (framesDiffer)
         'The candidate runs rendered ${framesChange.abs()}% '
             '${framesChange > 0 ? 'more' : 'fewer'} frames than the baseline '
-            'runs (medians $framesAfter and $framesBefore). Their percentiles '
-            'describe a different mix of frames, so a small shift in one can '
-            'come from that alone.',
+            'runs (medians ${after.median} and ${before.median}). Their '
+            'percentiles describe a different mix of frames, so a small '
+            'shift in one can come from that alone. per_second has the '
+            'frames and the total build and raster time of a second. '
+            'Fewer frames can be needless drawing that stopped or '
+            'smoothness that was lost; flox cannot tell which was meant.',
+      if (changed.isNotEmpty)
+        'Without the frames within ${pauseSettlingUs ~/ 1000} ms of a pause '
+            '(continuous in each row) some verdicts change: ${[for (final MapEntry(key: (from, to), value: metrics) in changed.entries) '${metrics.join(', ')} from $from to $to'].join('; ')}. '
+            '${_afterPauses('baseline', baseline)} and '
+            '${_afterPauses('candidate', candidate)} came right after a '
+            'pause. Frames there can be slower for the same work, so how '
+            'often the app paused is part of the difference between the '
+            'two sides, beside what a frame costs.',
+      if (shortestContinuous < minContinuousFrames)
+        'A run has $shortestContinuous frames drawn without a pause, fewer '
+            'than the $minContinuousFrames needed to compare those on their '
+            'own, so continuous is null in every row.',
       for (final (side, runs) in [
         ('baseline', baseline),
         ('candidate', candidate),
@@ -161,42 +300,85 @@ Evidence frameComparison({
               'changing while they were recorded, so the two sides may '
               'differ by when they were recorded as much as by the change '
               'under test.',
-      if (frameCounts.first < 100)
-        'The shortest run has ${frameCounts.first} frames. With fewer than '
+      if (shortest < 100)
+        'The shortest run has $shortest frames. With fewer than '
             '100 frames, p99 is the single slowest frame.',
       ...differences,
     ],
   );
 }
 
-Map<String, Object?> _compare(
-  String metric,
-  List<num> baseline,
-  List<num> candidate, {
-  required bool repeated,
+/// The share of the frames of a side that came right after a pause.
+String _afterPauses(String side, List<Run> runs) {
+  final frames = runs.fold(0, (sum, run) => sum + run.frameCount);
+  final after = runs.fold(0, (sum, run) => sum + run.afterPauseCount);
+  return '${(after * 100 / frames).round()}% of the $side frames';
+}
+
+/// How what [read] gives for the [candidate] runs differs from the
+/// [baseline] ones, and the verdict on it. [time] is whether it is a time, not
+/// a share of the frames.
+Map<String, Object?> _change(
+  List<Run> baseline,
+  List<Run> candidate,
+  num Function(Run) read, {
+  required bool time,
 }) {
-  final whole = metric != 'janky_frame_percent';
-  final before = _spread(baseline, whole: whole);
-  final after = _spread(candidate, whole: whole);
+  final valuesBefore = [for (final run in baseline) read(run)];
+  final valuesAfter = [for (final run in candidate) read(run)];
+  final before = _spread(valuesBefore, whole: time);
+  final after = _spread(valuesAfter, whole: time);
   final delta = _round(after.median - before.median, 1);
   return {
-    'metric': metric,
-    'unit': whole ? 'us' : 'percent',
-    'baseline': before.toJson(baseline),
-    'candidate': after.toJson(candidate),
-    'delta': whole ? delta.round() : delta,
+    'baseline': before.toJson(valuesBefore),
+    'candidate': after.toJson(valuesAfter),
+    'delta': time ? delta.round() : delta,
     'delta_percent':
         before.median == 0 ? null : _round(delta * 100 / before.median, 1),
     'verdict':
-        !repeated
+        baseline.length < 2 || candidate.length < 2
             ? 'unknown'
             : after.max < before.min
-            ? 'improved'
+            ? _heldBack(slower: baseline, faster: candidate)
+                ? 'device_limited'
+                : 'improved'
             : after.min > before.max
-            ? 'regressed'
+            ? _heldBack(slower: candidate, faster: baseline)
+                ? 'device_limited'
+                : 'regressed'
             : 'no_clear_change',
   };
 }
+
+/// Whether the device held the CPU back more in the [slower] runs than in the
+/// [faster] ones, so that nothing follows from their being slower.
+///
+/// How much a limit slows a frame cannot be worked out and allowed for: an app
+/// that falls behind draws fewer frames and builds more in each, so at half
+/// the frequency the median build of a scrolled list took not twice but
+/// fifteen times as long. So the runs have to include two on each side among which no
+/// slower one was held back more. The limits decide where every run has one,
+/// and the thermal statuses otherwise.
+bool _heldBack({required List<Run> slower, required List<Run> faster}) {
+  final all = [...slower, ...faster];
+  if (all.every((run) => run.cpuLimitPercent != null)) {
+    List<int> limits(List<Run> runs) =>
+        [for (final run in runs) run.cpuLimitPercent!]..sort();
+    final leastHeld = limits(slower).reversed.elementAt(1);
+    final mostHeld = limits(faster)[1];
+    return leastHeld * (100 + _limitTolerancePercent) < mostHeld * 100;
+  }
+  if (all.every((run) => run.thermalStatus != null)) {
+    List<int> statuses(List<Run> runs) =>
+        [for (final run in runs) run.thermalStatus!]..sort();
+    return statuses(slower)[1] > statuses(faster).reversed.elementAt(1);
+  }
+  return false;
+}
+
+/// CPU limits this close count as the same: they flicker between neighbouring
+/// steps on a device that is barely warm.
+const _limitTolerancePercent = 10;
 
 typedef _Spread = ({num min, num median, num max});
 
@@ -215,8 +397,8 @@ _Spread _spread(List<num> values, {required bool whole}) {
 }
 
 extension on _Spread {
-  Map<String, Object?> toJson(List<num> runs) => {
-    'runs': runs,
+  Map<String, Object?> toJson([List<num>? runs]) => {
+    if (runs != null) 'runs': runs,
     'min': min,
     'median': median,
     'max': max,

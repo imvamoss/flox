@@ -1,4 +1,5 @@
 import 'package:flox/src/frames/frame_report.dart';
+import 'package:flox/src/frames/frame_timing.dart';
 import 'package:flox/src/output/envelope.dart';
 import 'package:test/test.dart';
 
@@ -49,6 +50,7 @@ void main() {
       ],
       refreshRateHz: 60,
       clockStartUs: 500,
+      recordedDurationUs: 2000000,
       top: 10,
     );
 
@@ -62,6 +64,21 @@ void main() {
       'slow_raster_count': 2,
       'janky_frame_count': 3,
       'janky_frame_percent': 75.0,
+      'per_second': {'frames': 2.0, 'build_us': 34000, 'raster_us': 28500},
+      'continuous': {
+        'frame_count': 4,
+        'build_us': {'p50': 4000, 'p90': 40000, 'p99': 40000, 'max': 40000},
+        'raster_us': {'p50': 5000, 'p90': 30000, 'p99': 30000, 'max': 30000},
+        'janky_frame_percent': 75.0,
+      },
+      'after_pauses': {
+        'pause_count': 0,
+        'pause_interval_us': null,
+        'frame_count': 0,
+        'build_us': null,
+        'raster_us': null,
+        'janky_frame_percent': null,
+      },
       'display': null,
       'display_rate': null,
       'ui_thread_stalls': null,
@@ -145,6 +162,57 @@ void main() {
     expect(report.metrics['build_us'], isNull);
     expect(report.metrics['janky_frame_percent'], isNull);
     expect(report.limitations, contains(contains('No frame was rendered')));
+  });
+
+  group('frames after a pause', () {
+    // Ten rests of 100 ms, each followed by five frames 16.7 ms apart; the
+    // first two of the five take [rasterUs].
+    List<FrameTiming> bursts(int rasterUs) => [
+      for (var burst = 0; burst < 10; burst++)
+        for (var i = 0; i < 5; i++)
+          frame(
+            burst * 5 + i,
+            startUs: burst * 170000 + i * 16667,
+            rasterUs: i < 2 ? rasterUs : 3000,
+          ),
+    ];
+
+    test('are summarized apart from the others', () {
+      final report = frameReport(
+        frames: bursts(9000),
+        refreshRateHz: 60,
+        top: 0,
+      );
+
+      // The first burst follows nothing known, so all of it is continuous.
+      final after = report.metrics['after_pauses'] as Map<String, Object?>;
+      final others = report.metrics['continuous'] as Map<String, Object?>;
+      expect(after['pause_count'], 9);
+      expect(after['frame_count'], 27);
+      expect(others['frame_count'], 23);
+      expect((after['raster_us'] as Map<String, Object?>)['p50'], 9000);
+      expect((others['raster_us'] as Map<String, Object?>)['p90'], 3000);
+      expect(report.metrics['per_second'], isNull);
+      expect(
+        report.limitations,
+        contains(
+          allOf(
+            startsWith('27 of the 50 frames came within 50 ms of a pause'),
+            contains('raster_us.p90 9000 against 3000.'),
+          ),
+        ),
+      );
+    });
+
+    test('are not mentioned when they take no longer', () {
+      final report = frameReport(
+        frames: bursts(3500),
+        refreshRateHz: 60,
+        top: 0,
+      );
+
+      expect(report.limitations.join(), isNot(contains('of a pause')));
+    });
   });
 
   group('with the timeline', () {

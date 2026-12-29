@@ -92,6 +92,17 @@ final class Recording {
   /// for and could not be.
   String? get deviceUnavailable => provenance['device_unavailable'] as String?;
 
+  /// Why the device was not known to be cool when the recording began, when
+  /// it was asked to wait for that (`record --cool-down`) and did in vain.
+  String? get stillWarm =>
+      (provenance['cool_down'] as Map<String, Object?>?)?['reason'] as String?;
+
+  /// Whether the app was off the screen just before the recording, while the
+  /// device cooled.
+  bool get leftScreen =>
+      (provenance['cool_down'] as Map<String, Object?>?)?['app_left_screen'] ==
+      true;
+
   /// Writes this recording into [directory] and returns the frames file.
   ///
   /// [timeline] is a list of Chrome-format trace events.
