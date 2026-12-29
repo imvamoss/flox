@@ -79,6 +79,7 @@ void main() {
         'raster_us': null,
         'janky_frame_percent': null,
       },
+      'unpainted_frames': null,
       'display': null,
       'display_rate': null,
       'ui_thread_stalls': null,
@@ -268,6 +269,115 @@ void main() {
           ),
         ),
       );
+    });
+
+    group('of frames that painted nothing', () {
+      /// A recording with a frame for each vsync in [painting], which says
+      /// whether it painted.
+      Evidence report(Map<int, bool> painting) => frameReport(
+        frames: [
+          for (final startUs in painting.keys)
+            frame(startUs, startUs: startUs, buildUs: 1000, rasterUs: 2000),
+        ],
+        refreshRateHz: 100,
+        top: 0,
+        timeline: [
+          uiThread,
+          for (final MapEntry(key: startUs, value: paints)
+              in painting.entries) ...[
+            event('B', 'PAINT', startUs + 100),
+            event('E', 'PAINT', startUs + 100 + (paints ? 500 : 5)),
+          ],
+        ],
+      );
+      List<String> notes(Evidence report) => [
+        for (final limitation in report.limitations)
+          if (limitation.contains('unpainted_frames')) limitation,
+      ];
+
+      test('one at a time and in a rhythm, names an animated image', () {
+        // Every 50 ms a frame that paints and one that does not.
+        final result = report({
+          for (var i = 0; i < 25; i++) ...{
+            i * 50000: true,
+            i * 50000 + 10000: false,
+          },
+        });
+
+        expect(result.metrics['unpainted_frames'], {
+          'observed_frames': 50,
+          'frame_count': 25,
+          'frame_percent': 50.0,
+          'raster_us': 50000,
+          'raster_percent': 50.0,
+          'longest_run': 1,
+          'repaint_interval_us': {'median': 50000, 'steady_percent': 100},
+        });
+        expect(
+          (result.metrics['after_pauses']
+              as Map<String, Object?>)['pause_interval_us'],
+          {'median': 50000, 'steady_percent': 100},
+        );
+        expect(
+          notes(result).single,
+          allOf(
+            startsWith('25 of the 50 frames whose work the timeline shows'),
+            contains('took 50.0% of the raster time'),
+            contains('No more than 1 came in a row'),
+            contains('animated image'),
+            contains('50 ms apart (100% of them)'),
+            contains('about 20 times a second'),
+          ),
+        );
+      });
+
+      test('finds the rhythm of an image that is slow to decode', () {
+        // The frame that paints nothing comes after a pause of its own, so
+        // the pauses are 20 and 30 ms apart in turn.
+        final result = report({
+          for (var i = 0; i < 25; i++) ...{
+            i * 50000: true,
+            i * 50000 + 20000: false,
+          },
+        });
+
+        expect(
+          (result.metrics['after_pauses']
+              as Map<String, Object?>)['pause_interval_us'],
+          {'median': 20000, 'steady_percent': 50},
+        );
+        expect(
+          (result.metrics['unpainted_frames']
+              as Map<String, Object?>)['repaint_interval_us'],
+          {'median': 50000, 'steady_percent': 100},
+        );
+        expect(notes(result).single, contains('about 20 times a second'));
+      });
+
+      test('many in a row, leaves the cause open', () {
+        final note =
+            notes(
+              report({for (var i = 0; i < 40; i++) i * 10000: i < 10}),
+            ).single;
+
+        expect(note, contains('Up to 30 came in a row'));
+        expect(note, contains('moves or fades a layer'));
+        expect(note, isNot(contains('animated image')));
+        // It never paused.
+        expect(note, isNot(contains('bursts')));
+      });
+
+      test('few of them are in the metrics and not in the text', () {
+        final result = report({
+          for (var i = 0; i < 300; i++) i * 10000: i % 12 != 0,
+        });
+
+        expect(
+          result.metrics['unpainted_frames'],
+          containsPair('frame_count', 25),
+        );
+        expect(notes(result), isEmpty);
+      });
     });
 
     test('a timeline without a stall says so and adds no limitation', () {

@@ -9,6 +9,10 @@ device, with CPU samples and timeline events. It is short to keep the
 timeline small. The phone was warm and throttling when it was made, so its
 builds are slower than those in `build_jank/`.
 
+`animated_images/` is a 1.5 second recording of the `/animated-images`
+screen on the same device, left alone, with timeline events and without CPU
+samples.
+
 `memory/before.json` and `memory/after.json` are two snapshots that
 `flox memory --out` took of the example app on the same device: one on
 its `/retained-memory` screen as it opened, one after three taps of its

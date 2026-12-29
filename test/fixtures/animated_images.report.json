@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "operation": "report",
+  "inputs": [
+    {
+      "path": "<recording>/frames.json",
+      "sha256": "5ab146e59f1593a8e278d2c0829863c761b240f3c68a1358db173daab3d1d60e"
+    },
+    {
+      "path": "<recording>/timeline.json",
+      "sha256": "46253447c0381e4993844a76ec6b667861231da0d726f52d6fa70fe4d1537602"
+    }
+  ],
+  "provenance": {
+    "build_mode": "profile",
+    "os": "android",
+    "cpu": "arm64",
+    "dart_version": "3.10.7",
+    "cpu_samples": false,
+    "recording": "<recording>",
+    "recorded_duration_us": 1501776,
+    "timeline_reads": 0,
+    "captured": [
+      "frames",
+      "timeline"
+    ],
+    "view": "frames"
+  },
+  "metrics": {
+    "frame_count": 53,
+    "refresh_rate_hz": 120.00000762939453,
+    "frame_budget_us": 8333,
+    "build_us": {
+      "p50": 1247,
+      "p90": 3216,
+      "p99": 3682,
+      "max": 3682
+    },
+    "raster_us": {
+      "p50": 3213,
+      "p90": 3842,
+      "p99": 5167,
+      "max": 5167
+    },
+    "slow_build_count": 0,
+    "slow_raster_count": 0,
+    "janky_frame_count": 0,
+    "janky_frame_percent": 0.0,
+    "per_second": {
+      "frames": 35.3,
+      "build_us": 61990,
+      "raster_us": 112155
+    },
+    "continuous": {
+      "frame_count": 3,
+      "build_us": {
+        "p50": 581,
+        "p90": 3682,
+        "p99": 3682,
+        "max": 3682
+      },
+      "raster_us": {
+        "p50": 2158,
+        "p90": 2859,
+        "p99": 2859,
+        "max": 2859
+      },
+      "janky_frame_percent": 0.0
+    },
+    "after_pauses": {
+      "pause_count": 25,
+      "pause_interval_us": {
+        "median": 58277,
+        "steady_percent": 100
+      },
+      "frame_count": 50,
+      "build_us": {
+        "p50": 1247,
+        "p90": 3214,
+        "p99": 3463,
+        "max": 3463
+      },
+      "raster_us": {
+        "p50": 3244,
+        "p90": 3842,
+        "p99": 5167,
+        "max": 5167
+      },
+      "janky_frame_percent": 0.0
+    },
+    "unpainted_frames": {
+      "observed_frames": 53,
+      "frame_count": 26,
+      "frame_percent": 49.1,
+      "raster_us": 74875,
+      "raster_percent": 44.5,
+      "longest_run": 2,
+      "repaint_interval_us": {
+        "median": 58281,
+        "steady_percent": 95
+      }
+    },
+    "display": null,
+    "display_rate": null,
+    "ui_thread_stalls": {
+      "threshold_us": 250000,
+      "count": 0,
+      "total_us": 0,
+      "longest": []
+    }
+  },
+  "rows": [],
+  "rows_observed": 0,
+  "rows_truncated": false,
+  "complete": true,
+  "limitations": [
+    "A frame is janky here when its build or its raster time alone exceeds the frame budget. That does not prove the frame was dropped on screen; display or display_rate, when the device gave one, says what was shown.",
+    "Flutter renders a frame only when something changes, so time the app spent idle is not represented.",
+    "26 of the 53 frames whose work the timeline shows built no widget and painted nothing, and still took 44.5% of the raster time (unpainted_frames). No more than 2 came in a row, between frames that did paint. An animated image (GIF, WebP) does this: after each picture Flutter asks for another frame only to see whether the next is due. The app drew in bursts 58 ms apart (100% of them), so look for what runs about 17 times a second. An image can be set to a few more pictures than that, since each waits for a refresh of the display."
+  ]
+}

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'scenarios/animated_images.dart';
 import 'scenarios/blocked_ui.dart';
 import 'scenarios/build_jank.dart';
 import 'scenarios/raster_jank.dart';
@@ -39,6 +40,12 @@ final scenarios = <Scenario>[
     title: 'Raster jank',
     summary: 'Every item stacks blurs that are expensive to rasterize.',
     builder: (_) => const RasterJankPage(),
+  ),
+  Scenario(
+    route: '/animated-images',
+    title: 'Animated images',
+    summary: 'Two GIFs that have the screen drawn when nothing changed.',
+    builder: (_) => const AnimatedImagesPage(),
   ),
   Scenario(
     route: '/retained-memory',

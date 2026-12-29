@@ -1,3 +1,5 @@
+import 'package:flox/src/frames/frame_timing.dart';
+import 'package:flox/src/timeline/slice_report.dart';
 import 'package:flox/src/timeline/ui_stalls.dart';
 import 'package:test/test.dart';
 
@@ -15,11 +17,16 @@ Map<String, Object?> _threadName(int tid, String name) => {
 
 const _second = 1000000;
 
+List<UiStall>? _stalls(
+  List<Map<String, Object?>> events,
+  List<FrameTiming> frames,
+) => uiStalls(recordedSlices(events, frames), frames);
+
 void main() {
   final threads = [_threadName(1, '1.ui (1)'), _threadName(2, '1.raster (2)')];
 
   test('finds the work that held the UI thread, longest first', () {
-    final stalls = uiStalls(
+    final stalls = _stalls(
       [
         ...threads,
         _event('B', 'Frame', 1000),
@@ -58,7 +65,7 @@ void main() {
   });
 
   test('leaves out short work, other threads and the frames', () {
-    final stalls = uiStalls(
+    final stalls = _stalls(
       [
         ...threads,
         // Under the threshold.
@@ -80,7 +87,7 @@ void main() {
   });
 
   test('knows the UI thread by where frames are built, whatever its name', () {
-    final stalls = uiStalls(
+    final stalls = _stalls(
       [
         _threadName(7, 'main (7)'),
         _event('B', 'Animator::BeginFrame', 1000, tid: 7),
@@ -95,9 +102,9 @@ void main() {
   });
 
   test('says nothing when the events show no UI thread', () {
-    expect(uiStalls([], []), isNull);
+    expect(_stalls([], []), isNull);
     expect(
-      uiStalls([
+      _stalls([
         _threadName(2, '1.raster (2)'),
         _event('B', 'GPURasterizer::Draw', 0, tid: 2),
         _event('E', 'GPURasterizer::Draw', _second, tid: 2),
@@ -109,7 +116,7 @@ void main() {
   test('does not make a stall of events lost from the buffer', () {
     // The end of the first slice and the begin of the last were
     // overwritten; a frame in between left no event at all.
-    final stalls = uiStalls(
+    final stalls = _stalls(
       [
         ...threads,
         _event('B', 'Frame', 1000),

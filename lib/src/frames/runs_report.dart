@@ -137,6 +137,10 @@ Evidence runsReport({
                 name: percentile(run.metrics, phase, name),
             },
           'janky_frame_percent': run.metrics['janky_frame_percent'],
+          if ((run.metrics['unpainted_frames']
+                  as Map<String, Object?>?)?['frame_percent']
+              case final unpainted?)
+            'unpainted_frame_percent': unpainted,
           if (run.device?.thermalStatus case final status?)
             'thermal_status': status,
           if (run.device?.thermalEnd?.skinCelsius case final skin?)

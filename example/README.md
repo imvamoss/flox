@@ -8,6 +8,7 @@ target for flox's own tests and for the examples in the main README.
 | `/smooth-list` | Cheap list items | Nowhere: this is the control |
 | `/build-jank` | Runs `expensiveChecksum` in every item build | UI thread, build phase |
 | `/raster-jank` | Stacks backdrop blurs on every card | Raster thread |
+| `/animated-images` | Shows two GIFs above a list that rests | Raster thread, for frames in which nothing changed |
 | `/retained-memory` | Keeps 10,000 more `RetainedRecord` objects on every tap, for good | The Dart heap |
 | `/blocked-ui` | Holds the UI thread in `sleep` for 15 seconds or 3 minutes on a tap | Nowhere: the app draws and answers nothing meanwhile |
 

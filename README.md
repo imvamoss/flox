@@ -475,6 +475,54 @@ A frame after a pause can also be slow because heavy work begins there, such
 as a screen that opens after a tap. `continuous` leaves that out too, so it
 explains the metrics over all frames and does not replace them.
 
+### Frames that painted nothing
+
+A frame can go through the whole pipeline without a widget built or anything
+painted, and the raster thread draws it all the same. The frame report
+counts these from the timeline. This is the example's `/animated-images`
+screen, which shows two GIFs and is not touched:
+
+```json
+"unpainted_frames": {
+  "observed_frames": 53,
+  "frame_count": 26,
+  "frame_percent": 49.1,
+  "raster_us": 74875,
+  "raster_percent": 44.5,
+  "longest_run": 2,
+  "repaint_interval_us": {"median": 58281, "steady_percent": 95}
+}
+```
+
+Half of the frames show nothing new. When Flutter has decoded a picture of
+an animated image, it asks for a frame to see whether the picture is due,
+finds that it is not, and asks for another one when it is.
+
+- `observed_frames` is how many frames the timeline shows the work of; the
+  percentages are of these. Without a timeline `unpainted_frames` is null.
+- A frame counts when it has no `BUILD` slice and its layout and paint took
+  less than 30 µs together, which is what walking two empty lists takes. On
+  a Pixel 8 that found 9 in 10 of the frames that changed nothing, and none
+  among 312 frames of a list being scrolled. A slower device can leave more
+  of them out.
+- `longest_run` is the most that came one after another, and tells causes
+  apart. An animated image leaves one or two between frames that do paint.
+  An animation that only moves or fades a layer paints nothing either, in
+  every frame it runs: there runs were 22 frames and longer. Those frames do
+  show something, and the timeline does not tell them from an animation that
+  runs out of sight.
+
+- `repaint_interval_us` is the time from one frame that paints again, right
+  after one that did not, to the next such frame. With one animated image
+  this is its pace, also when a picture takes so long to decode that the
+  empty frame has a pause of its own before it and `pause_interval_us` shows
+  no rhythm.
+
+When at least a tenth of the frames, and 20 or more, are like this, a
+limitation says so, with the likely cause and the rhythm. `record --repeat`
+has the share for each run (`unpainted_frame_percent`). `compare` reads no
+timeline; there, `per_second` shows the frames that went away.
+
 ### The CPU and slice views
 
 The VM samples only threads that run Dart code, so a raster problem does not

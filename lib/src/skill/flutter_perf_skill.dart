@@ -196,6 +196,11 @@ it again. Look at:
   animated image of that pace.
 - `per_second`: how many frames a second the app drew, and the build and
   raster time they took together.
+- `unpainted_frames`: frames in which no widget was built and nothing was
+  painted, and the share of the raster time they took. `longest_run` tells
+  the cause: up to 4, look for animated images (step 4c); more, look at
+  whether an animation is to be seen that moves or fades something. One that
+  shows is no waste; one out of sight is.
 - `display`, on Android: what the device's compositor showed. `late_frames`
   reached the screen two or more refreshes after the frame before them, and
   `missed_refreshes` is how many refreshes went by without a new frame.
@@ -336,7 +341,7 @@ It does say what was painted again, and how often:
   reason: without a `RepaintBoundary` around it, what shares its layer is
   painted with it. That is a hypothesis; test it with a comparison.
 
-### 4c. Frames on a screen nobody touches
+### 4c. Frames on a screen nobody touches, or that paint nothing
 
 An app at rest renders nothing. When a recording made without touching the
 app has a `frame_count` far from zero, something keeps it drawing, and the
@@ -352,6 +357,26 @@ The rows whose `frames` equals `frames_traced` name what runs in every
 frame: in the `build` phase, the widget that an animation, a ticker or a
 repeated `setState` rebuilds; in the `paint` phase, everything drawn again
 with it. Find those classes in the screen's code.
+
+Frames that paint nothing have no such row. When `unpainted_frames` is high
+with a `longest_run` of 4 or less, search the screen for GIF and animated
+WebP files, local and from the network, and for each one:
+
+- When it is out of sight, scrolled away or behind another page, stop it:
+  an `Image` under `TickerMode(enabled: false)` asks for no frames.
+- When it is in sight, each picture costs two frames, because Flutter asks
+  for one after decoding a picture only to see whether it is due. Fewer
+  pictures a second in the file, or a player that asks for a frame only when
+  a picture is due, brings that down.
+
+`repaint_interval_us` is the pace of the image. The file can be set to a
+little less time a picture, since each waits for a refresh: 45 ms in the
+file show as 50 ms on a 120 Hz display. An image of which only an edge is
+still in sight runs like one in full view, so check where the scroll ends.
+
+Then record again. Fewer frames are the goal here, so judge the change by
+`per_second` and `unpainted_frames`: `raster_us` over all frames can go up,
+because more of the frames that are left follow a pause.
 
 ### When CPU or timeline data is incomplete
 
