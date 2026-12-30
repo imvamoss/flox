@@ -29,7 +29,7 @@ final class ReportCommand extends EvidenceCommand {
           'slices': 'Timeline slices, totalled by thread and name.',
           'widgets':
               'Widgets built and render objects laid out and painted, '
-              'by their own time; needs record --trace-widgets.',
+              'by their own time; needs `record --trace-widgets`.',
           'device':
               'What the device saw: frames shown late, thermal status, '
               'CPU time of each thread.',
@@ -79,7 +79,11 @@ final class ReportCommand extends EvidenceCommand {
   bool get takesArguments => true;
 
   @override
-  String get description => 'Report on a saved recording.';
+  String get description =>
+      'Report on a saved recording, one view at a time: frame timings, CPU '
+      'time by package or by function, the callers of a function, timeline '
+      'slices, widgets, or what the device saw. Reads files only, so the app '
+      'need not be running.';
 
   @override
   String get invocation => 'flox report [options] <recording directory>';
