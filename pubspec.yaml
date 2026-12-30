@@ -4,6 +4,12 @@ description: >-
   agents: frame timings, CPU hotspots and startup, as small typed JSON.
 version: 1.0.0
 repository: https://github.com/imvamoss/flox
+topics:
+  - flutter
+  - performance
+  - profiling
+  - cli
+  - mcp
 
 environment:
   sdk: ^3.7.0
