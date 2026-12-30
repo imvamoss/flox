@@ -47,10 +47,11 @@ was observed and what the observation cannot establish.
 
 ## Install
 
-Install from GitHub. It needs the Dart SDK, which comes with Flutter:
+Install from [pub.dev](https://pub.dev/packages/flox). It needs the Dart SDK,
+which comes with Flutter:
 
 ```console
-dart pub global activate --source git https://github.com/imvamoss/flox
+dart pub global activate flox
 ```
 
 Pub puts the `flox` command in `~/.pub-cache/bin`; add that directory to
