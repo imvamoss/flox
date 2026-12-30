@@ -151,7 +151,9 @@ and output, for clients that call tools instead of running commands:
 ```
 
 No separate server has to be running: the client starts `flox mcp` itself
-and stops it when it is done.
+and stops it when it is done. The server speaks revision 2026-07-28 of the
+protocol, and the ones before it that begin with a handshake, back to
+2024-11-05.
 
 | Tool | Does |
 | --- | --- |
@@ -161,7 +163,9 @@ and stops it when it is done.
 | `guide` | Returns the skill's text |
 
 Every tool answers with the same JSON envelope as the command line, written
-on one line: a model pays for indentation and does not need it. The server
+on one line: a model pays for indentation and does not need it. Its advice
+names tools and arguments (`report view=slices`) where the command line names
+commands and options, since a client may have no shell. The server
 runs one tool at a time. `record`'s `run` and `repeat` arguments run a
 shell command on your machine, so the server offers them only when started
 as `flox mcp --allow-run`.

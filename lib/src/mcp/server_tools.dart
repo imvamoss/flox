@@ -3,6 +3,7 @@ import '../output/envelope.dart';
 import '../skill/flutter_perf_skill.dart';
 import 'app_launcher.dart';
 import 'mcp_tool.dart';
+import 'tool_wording.dart';
 
 /// What the client shows the model about this server.
 const mcpInstructions = '''
@@ -128,12 +129,14 @@ Future<ToolOutput> _envelope(
   try {
     final evidence = await run();
     return (
-      text: compactEnvelope(evidence.toJson(operation: operation)),
+      text: compactEnvelope(
+        toolEnvelope(evidence.toJson(operation: operation)),
+      ),
       ok: true,
     );
   } on Failure catch (failure) {
     return (
-      text: compactEnvelope(failure.toJson(operation: operation)),
+      text: compactEnvelope(toolEnvelope(failure.toJson(operation: operation))),
       ok: false,
     );
   }

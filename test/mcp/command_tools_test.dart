@@ -104,7 +104,7 @@ void main() {
   test('describes each option as an argument', () {
     final report = tools()['report']!;
 
-    expect(report.description, contains('recording'));
+    expect(report.description, contains('one view at a time'));
     expect(report.readOnly, isTrue);
     expect(report.inputSchema['required'], ['recording']);
     expect(report.inputSchema['additionalProperties'], isFalse);
@@ -118,7 +118,11 @@ void main() {
       'top',
     ]);
     expect(properties(report)['view'], {
-      'description': 'What to report.',
+      'description': allOf(
+        startsWith('What to report.\n- frames: Frame timings'),
+        contains('\n- cpu-callers: Direct callers of `function`.'),
+        contains('needs `record trace_widgets`.'),
+      ),
       'type': 'string',
       'enum': [
         'frames',
@@ -130,6 +134,12 @@ void main() {
         'device',
       ],
       'default': 'frames',
+    });
+
+    expect(properties(report)['top'], {
+      'description': 'How many rows to list (0 to 200).',
+      'type': 'integer',
+      'default': 10,
     });
 
     final record = tools()['record']!;
@@ -148,13 +158,59 @@ void main() {
     });
   });
 
+  test('every value a view or a sort can take is in its schema, and every '
+      'count is a whole number', () {
+    final types = <String, Object?>{};
+    for (final tool in commandTools(evidenceCommands, allowRun: true)) {
+      for (final MapEntry(:key, :value) in properties(tool).entries) {
+        final schema = value as Map<String, Object?>;
+        if (schema['type'] == 'integer') types['${tool.name}.$key'] = schema;
+        // A default that is a number belongs to a count.
+        expect(int.tryParse('${schema['default']}') is int, switch (schema) {
+          {'type': 'integer'} => isTrue,
+          _ => isFalse,
+        }, reason: '${tool.name}.$key');
+      }
+    }
+    expect(types.keys, [
+      'memory.top',
+      'record.repeat',
+      'record.top',
+      'report.top',
+      'startup.runs',
+    ]);
+
+    final view = properties(tools()['report']!)['view'] as Map<String, Object?>;
+    for (final name in view['enum'] as Iterable<Object?>) {
+      expect(view['description'], contains('\n- $name: '));
+    }
+  });
+
+  test('describes itself without the command line', () {
+    final options = {
+      for (final command in evidenceCommands(StringBuffer()))
+        ...command.argParser.options.keys,
+    };
+    for (final tool in commandTools(evidenceCommands, allowRun: true)) {
+      final text = jsonEncode(tool.toJson());
+      expect(text, isNot(contains('`flox ')), reason: tool.name);
+      for (final option in options) {
+        expect(
+          text,
+          isNot(matches(RegExp('--(no-)?$option(?![a-z-])'))),
+          reason: tool.name,
+        );
+      }
+    }
+  });
+
   test('runs the command with the arguments as options', () async {
     final envelope = await call(tools()['report']!, {
       'recording': 'test/fixtures/build_jank_short',
       'view': 'cpu-top',
       'package': 'flox_example',
-      // A number where the command line takes text.
-      'top': 1,
+      // A whole number, however the client writes it.
+      'top': 1.0,
       'window': null,
     });
 
@@ -219,7 +275,17 @@ void main() {
     );
     expect(
       (await error('report', {'recording': 'r', 'top': true}))['message'],
-      'top must be text, not true.',
+      'top must be a whole number, not true.',
+    );
+    for (final top in ['many', 2.5]) {
+      expect(
+        (await error('report', {'recording': 'r', 'top': top}))['message'],
+        '`top` must be a whole number from 0 to 200, not "$top".',
+      );
+    }
+    expect(
+      (await error('report', {'recording': 'r', 'package': true}))['message'],
+      'package must be text, not true.',
     );
     expect(
       (await error('report', {
@@ -227,9 +293,50 @@ void main() {
       }))['message'],
       'recording takes one value, not a list.',
     );
+  });
+
+  test('advises in terms of tools and arguments, not of a shell', () async {
+    final value = await call(tools()['report']!, {
+      'recording': 'r',
+      'view': 'heap',
+    }, ok: false);
+    expect(value['operation'], 'report');
+    expect(value['error'], {
+      'code': 'INVALID_INPUT',
+      'message': '"heap" is not an allowed value for view.',
+      'remediation':
+          'Its values are: frames, cpu-packages, cpu-top, cpu-callers, '
+          'slices, widgets, device.',
+      'details': <String, Object?>{},
+    });
+
+    // What a command itself says is reworded on the way out.
+    final callers = await call(tools()['report']!, {
+      'recording': 'test/fixtures/build_jank_short',
+      'view': 'cpu-callers',
+    }, ok: false);
     expect(
-      (await error('report', {'recording': 'r', 'view': 'heap'}))['message'],
-      contains('"heap" is not an allowed value'),
+      callers['error'],
+      containsPair('message', '`view` cpu-callers needs `function`.'),
+    );
+
+    final absent = p.join(temp.path, 'absent');
+    final noApp = await commandTools(
+      evidenceCommands,
+      allowRun: false,
+    ).firstWhere((tool) => tool.name == 'record').call({'uri_file': absent});
+    expect(noApp.ok, isFalse);
+    expect(
+      (jsonDecode(noApp.text) as Map<String, Object?>)['error'],
+      containsPair(
+        'remediation',
+        allOf(
+          startsWith('Start the app with `launch`'),
+          contains('`attach package=<id>`'),
+          contains('`flutter run --profile`'),
+          endsWith('as `uri`.'),
+        ),
+      ),
     );
   });
 

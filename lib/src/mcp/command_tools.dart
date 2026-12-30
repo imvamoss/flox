@@ -7,6 +7,7 @@ import '../cli/commands.dart';
 import '../cli/runner.dart';
 import '../output/envelope.dart';
 import 'mcp_tool.dart';
+import 'tool_wording.dart';
 
 /// An argument that the command line takes without an option name.
 typedef _Positional =
@@ -108,7 +109,20 @@ McpTool _commandTool(
           argv.add('--no-${option.name}');
         }
       } else {
-        for (final text in _strings(key, value, list: option.isMultiple)) {
+        for (final text in _strings(
+          key,
+          value,
+          list: option.isMultiple,
+          kind: _isCount(option) ? 'a whole number' : 'text',
+        )) {
+          // The command line would refuse it too, but refer to its help.
+          if (option.allowed case final allowed? when !allowed.contains(text)) {
+            throw Failure(
+              FailureCode.invalidInput,
+              '"$text" is not an allowed value for $key.',
+              remediation: 'Its values are: ${allowed.join(', ')}.',
+            );
+          }
           argv.add('--${option.name}=$text');
         }
       }
@@ -132,7 +146,7 @@ McpTool _commandTool(
 
   return McpTool(
     name: name,
-    description: command.description,
+    description: toolWording(command.description),
     readOnly: _readOnly.contains(name),
     inputSchema: {
       'type': 'object',
@@ -163,7 +177,7 @@ McpTool _commandTool(
         return await call(arguments);
       } on Failure catch (failure) {
         return (
-          text: compactEnvelope(failure.toJson(operation: name)),
+          text: compactEnvelope(toolEnvelope(failure.toJson(operation: name))),
           ok: false,
         );
       }
@@ -171,14 +185,30 @@ McpTool _commandTool(
   );
 }
 
+/// Whether [option] takes a whole number. An [ArgParser] knows text only, so
+/// its default tells.
+bool _isCount(Option option) =>
+    option.isSingle && int.tryParse('${option.defaultsTo}') != null;
+
 Map<String, Object?> _schema(Option option) => {
-  if (option.help != null) 'description': option.help,
+  if (option.help case final help?)
+    'description': toolWording(
+      [
+        help,
+        for (final MapEntry(:key, :value)
+            in (option.allowedHelp ?? const {}).entries)
+          '- $key: $value',
+      ].join('\n'),
+    ),
   if (option.isFlag) ...{
     'type': 'boolean',
     if (option.defaultsTo != null) 'default': option.defaultsTo,
   } else if (option.isMultiple) ...{
     'type': 'array',
     'items': {'type': 'string'},
+  } else if (_isCount(option)) ...{
+    'type': 'integer',
+    'default': int.parse('${option.defaultsTo}'),
   } else ...{
     'type': 'string',
     if (option.allowed != null) 'enum': option.allowed,
@@ -187,8 +217,14 @@ Map<String, Object?> _schema(Option option) => {
 };
 
 /// The text of [value] for the command line: one string, or one for each
-/// item when [list]. Numbers are accepted where the option is text.
-List<String> _strings(String key, Object value, {required bool list}) {
+/// item when [list]. A number may come as text, and text as a number;
+/// [kind] is what the argument should have been.
+List<String> _strings(
+  String key,
+  Object value, {
+  required bool list,
+  String kind = 'text',
+}) {
   final values = value is List<Object?> ? value : [value];
   if (!list && value is List<Object?>) {
     throw Failure(
@@ -198,20 +234,26 @@ List<String> _strings(String key, Object value, {required bool list}) {
   }
   return [
     for (final item in values)
-      if (item is String || item is num)
-        '$item'
+      if (item is String)
+        item
+      else if (item is num)
+        // JSON has one kind of number: 3.0 is a whole one.
+        '${item.isFinite && item == item.truncate() ? item.truncate() : item}'
       else
         throw Failure(
           FailureCode.invalidInput,
-          '$key must be text, not ${_show(item)}.',
+          '$key must be $kind, not ${_show(item)}.',
         ),
   ];
 }
 
-/// What a command printed, as [compactEnvelope] would write it.
+/// What a command printed, worded for tools and written by
+/// [compactEnvelope].
 String _compact(String printed) {
   try {
-    return compactEnvelope(jsonDecode(printed) as Map<String, Object?>);
+    return compactEnvelope(
+      toolEnvelope(jsonDecode(printed) as Map<String, Object?>),
+    );
   } on FormatException {
     // Usage text, which a command prints when asked for help.
     return printed;
