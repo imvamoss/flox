@@ -2,12 +2,7 @@
   <img src="doc/logo.png" width="140" alt="flox logo">
 </p>
 
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="doc/wordmark-dark.svg">
-    <img src="doc/wordmark-light.svg" height="68" alt="flox">
-  </picture>
-</h1>
+<h1 align="center">flox</h1>
 
 <p align="center">
   <a href="https://github.com/imvamoss/flox/actions/workflows/ci.yml"><img src="https://github.com/imvamoss/flox/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
