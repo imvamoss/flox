@@ -191,7 +191,7 @@ its full path and give the server a `PATH`:
 
 | Command | Does |
 | --- | --- |
-| `doctor` | Checks the Flutter tool, the connected devices, `adb`, `xctrace` and the running app |
+| [`doctor`](#doctor) | Checks the Flutter tool, the connected devices, `adb`, `xctrace` and the running app |
 | [`launch`](#launch) | Builds the app in the current directory and runs it in profile mode |
 | [`attach`](#attach) | Finds or starts a profile build already installed on an Android device |
 | [`record`](#recording) | Saves the frames, CPU samples and timeline of a time window, and reports the frames |
@@ -203,6 +203,24 @@ its full path and give the server a `PATH`:
 | [`mcp`](#as-an-mcp-server) | Serves the commands as MCP tools |
 
 `flox help <command>` lists the options of a command.
+
+### `doctor`
+
+```console
+flox doctor
+```
+
+`doctor` says whether this machine and the app are ready to measure. Each
+check is a row with a `status`, a `detail` and, when there is something to
+do about it, a `remediation`:
+
+- `ok`: ready.
+- `warn`: usable with a drawback, such as an emulator as the only device.
+- `fail`: to be put right first, such as a missing Flutter tool or a debug
+  build.
+- `skipped`: not there to check, such as an app that has not been launched
+  yet. Without `adb` or `xctrace`, recordings only lack what the device
+  itself reports.
 
 ## Starting the app
 
