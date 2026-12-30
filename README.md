@@ -151,7 +151,9 @@ and output, for clients that call tools instead of running commands:
 ```
 
 No separate server has to be running: the client starts `flox mcp` itself
-and stops it when it is done.
+and stops it when it is done. The server speaks revision 2026-07-28 of the
+protocol, and the ones before it that begin with a handshake, back to
+2024-11-05.
 
 | Tool | Does |
 | --- | --- |
