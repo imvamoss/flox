@@ -41,6 +41,7 @@ void main() {
       'Check `adb forward --list`.',
       'Start the server as `flox mcp --allow-run`.',
       'Pass --flavor dev to Flutter.',
+      'Build it with `launch --flavor dev`.',
       'Install it with `flox setup --user`.',
       'flox started the app.',
       'See build/a--top.json.',
