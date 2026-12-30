@@ -334,6 +334,9 @@ final class RecordCommand extends EvidenceCommand {
               )
               case final note?)
             note,
+          for (final (index, take) in takes.indexed)
+            if (take.recording.cpuSamplesUnavailable case final why?)
+              missingCpuSamples(why, recording: 'Run ${index + 1}'),
         ],
       );
     } finally {
@@ -527,7 +530,12 @@ final class RecordCommand extends EvidenceCommand {
         } on Failure catch (failure) {
           // The rest has been read by now. An app lost over its CPU samples
           // does not take the frames and the timeline with it.
-          cpuSamplesUnavailable = failure.message;
+          // What to do about it goes along: it says when flox could not
+          // switch off something it had switched on in the app.
+          cpuSamplesUnavailable = [
+            failure.message,
+            if (failure.remediation case final remediation?) remediation,
+          ].join(' ');
         }
       }
       cpuRead.stop();

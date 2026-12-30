@@ -747,6 +747,7 @@ void main() {
         ..cpuFailure = const Failure(
           FailureCode.unavailableCapability,
           'The connection to the app closed.',
+          remediation: 'flox had switched widget tracing on: restart the app.',
         );
 
       expect(await record(app), 0);
@@ -756,11 +757,13 @@ void main() {
       expect(saved.has(ArtifactRole.timeline), isTrue);
       expect(saved.frames().$1, hasLength(1));
       expect(app.closed, isTrue);
+      // With what flox left switched on in the app, which would spoil the
+      // next recording.
+      const why =
+          'The connection to the app closed. flox had switched widget tracing '
+          'on: restart the app.';
       final note = contains(
-        startsWith(
-          'This recording has no CPU samples. When they were read: The '
-          'connection to the app closed.',
-        ),
+        allOf(startsWith('This recording has no CPU samples.'), contains(why)),
       );
       expect(envelope()['limitations'], note);
 
@@ -778,8 +781,7 @@ void main() {
       expect(await report('cpu-top'), 66);
       expect(
         (envelope()['error'] as Map<String, Object?>)['message'],
-        'This recording has no CPU samples. When they were read: The '
-        'connection to the app closed.',
+        'This recording has no CPU samples. When they were read: $why',
       );
     });
 
@@ -1007,6 +1009,38 @@ void main() {
             isTrue,
           );
         }
+      });
+
+      test('--repeat names the run that has no CPU samples', () async {
+        final app =
+            FakeApp(
+                frames_: [frame(1, startUs: 2000)],
+                cpu: const CpuProfile(
+                  samplePeriodUs: 1000,
+                  functions: [],
+                  samples: [],
+                ),
+              )
+              ..cpuFailsFrom = 3
+              ..cpuFailure = const Failure(
+                FailureCode.unavailableCapability,
+                'The connection to the app closed.',
+              );
+
+        expect(await recordRun(succeeds, ['--repeat=3'], app), 0);
+
+        expect(rows(), hasLength(3));
+        expect(
+          (envelope()['limitations'] as List<Object?>).where(
+            (text) => '$text'.contains('has no CPU samples'),
+          ),
+          [
+            allOf(
+              startsWith('Run 3 has no CPU samples.'),
+              contains('The connection to the app closed.'),
+            ),
+          ],
+        );
       });
 
       test('--repeat is checked before anything is recorded', () async {

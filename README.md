@@ -372,7 +372,9 @@ largest of these with `getCpuSamples`, 0.7 GB with the trace. A device short
 of memory can stop an app for that. The recording then keeps its frames and
 its timeline, and says why it has no CPU samples.
 
-In the cpu views, a closure has the line of the member it is written in.
+In the cpu views, a closure has the line of the member it is written in. When
+the app does not answer where its functions are defined, the views say so and
+have `complete` set to false.
 
 It happens after the window has closed, so the frame metrics are not
 affected. A recording keeps how long it took
@@ -1013,11 +1015,13 @@ saying so.
 6. **Later.** The time of every frame shown on iOS, once `xctrace` records
    it without crashing.
 
-Not planned: parsing Perfetto traces. A trace is a binary file of tens of
-megabytes that flox could only hand over unread, which is the opposite
-of a bounded answer. The questions it was wanted for (was the frame shown
-late, did the thread get a CPU, was the device throttling) are answered
-above from sources a few kilobytes long.
+Not planned: parsing Perfetto traces of the system. A system trace is a
+binary file of tens of megabytes that flox could only hand over unread, which
+is the opposite of a bounded answer. The questions it was wanted for (was the
+frame shown late, did the thread get a CPU, was the device throttling) are
+answered above from sources a few kilobytes long. The CPU samples are another
+matter: the Dart VM hands them over in the same format, and flox reads all of
+that answer.
 
 ## Development
 

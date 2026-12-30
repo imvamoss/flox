@@ -19,8 +19,9 @@ final class PerfettoFunction {
 ///
 /// The VM answers `getCpuSamples` with a JSON object of more than a
 /// kilobyte for every function in the program, sampled or not. Here the
-/// same functions are a name and a number each, which makes the answer some
-/// forty times smaller. Only the functions on a stack are decoded.
+/// same functions are a name and a number each, which makes the answer of a
+/// large app up to forty times smaller. Only the functions on a stack are
+/// decoded.
 final class PerfettoSamples {
   const PerfettoSamples({required this.functions, required this.samples});
 

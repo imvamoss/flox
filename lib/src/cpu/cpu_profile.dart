@@ -64,6 +64,7 @@ final class CpuProfile {
     required this.functions,
     required this.samples,
     this.untimedStackless = 0,
+    this.locationsIncomplete = false,
   });
 
   /// Reads the JSON of a VM Service `CpuSamples` response.
@@ -108,6 +109,7 @@ final class CpuProfile {
         ),
     ],
     untimedStackless: json['untimed_stackless'] as int? ?? 0,
+    locationsIncomplete: json['locations_incomplete'] as bool? ?? false,
   );
 
   final int samplePeriodUs;
@@ -118,6 +120,9 @@ final class CpuProfile {
   /// their time is not known. They are not in [samples].
   final int untimedStackless;
 
+  /// Whether the app failed to say where some of [functions] are defined.
+  final bool locationsIncomplete;
+
   Map<String, Object?> toJson() => {
     'sample_period_us': samplePeriodUs,
     'functions': [for (final function in functions) function.toJson()],
@@ -126,6 +131,7 @@ final class CpuProfile {
         {'t': sample.timestampUs, 's': sample.stack},
     ],
     if (untimedStackless > 0) 'untimed_stackless': untimedStackless,
+    if (locationsIncomplete) 'locations_incomplete': true,
   };
 
   static CpuFunction _function(Map<String, Object?> profileFunction) {

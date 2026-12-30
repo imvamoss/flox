@@ -78,7 +78,8 @@ Evidence cpuTopReport({
         },
     ],
     rowsObserved: ranked.length,
-    coverageComplete: coverage.completeFor(window),
+    coverageComplete:
+        coverage.completeFor(window) && !profile.locationsIncomplete,
     limitations: [
       ..._samplingLimitations(profile, samples, coverage, window),
       'Inclusive counts include callees, so rows overlap and do not add up.',
@@ -149,7 +150,8 @@ Evidence cpuPackagesReport({
         },
     ],
     rowsObserved: ranked.length,
-    coverageComplete: coverage.completeFor(window),
+    coverageComplete:
+        coverage.completeFor(window) && !profile.locationsIncomplete,
     limitations: [
       ..._samplingLimitations(profile, samples, coverage, window),
       'A sample counts as inclusive for every package on its stack, so '
@@ -174,7 +176,8 @@ String _groupOf(CpuFunction function) {
 }
 
 /// Lists the direct callers of every sampled function named [function],
-/// either exactly or as the last part of a qualified name.
+/// either exactly or as the last part of a qualified name. The `new` before
+/// a constructor does not have to be given.
 Evidence cpuCallersReport({
   required CpuProfile profile,
   required int clockStartUs,
@@ -187,8 +190,7 @@ Evidence cpuCallersReport({
 }) {
   final matches = {
     for (final (index, candidate) in profile.functions.indexed)
-      if (candidate.name == function || candidate.name.endsWith('.$function'))
-        index,
+      if (_isNamed(candidate.name, function)) index,
   };
   if (matches.isEmpty) {
     throw Failure(
@@ -256,7 +258,8 @@ Evidence cpuCallersReport({
         },
     ],
     rowsObserved: ranked.length,
-    coverageComplete: coverage.completeFor(window),
+    coverageComplete:
+        coverage.completeFor(window) && !profile.locationsIncomplete,
     limitations: [
       ..._samplingLimitations(profile, samples, coverage, window),
       'A caller is counted once per sample in which it calls the function, so '
@@ -269,6 +272,12 @@ Evidence cpuCallersReport({
             'combined. Pass a qualified name to separate them.',
     ],
   );
+}
+
+bool _isNamed(String name, String wanted) {
+  String bare(String name) =>
+      name.startsWith('new ') ? name.substring('new '.length) : name;
+  return bare(name) == bare(wanted) || name.endsWith('.${bare(wanted)}');
 }
 
 /// How many samples in [window] have no stack; null when some have no known
@@ -365,6 +374,11 @@ List<String> _samplingLimitations(
         '${coverage.unsampledBuildUs} microseconds building before '
         'covered_from_us. The samples describe only the recording from '
         'there on. Record a shorter span to cover all of it.',
+  if (profile.locationsIncomplete)
+    'The app did not say where all of its functions are defined, so some '
+        'have no file or no line. A function without a file counts under '
+        '`dart` in the cpu-packages view, and --package leaves it out. The '
+        'sample counts are not affected. Record again for the rest.',
   if (coverage.precedes(window))
     'The window ends before covered_from_us, so its samples were lost.'
   else if (samples.isEmpty)

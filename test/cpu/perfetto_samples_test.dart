@@ -65,6 +65,21 @@ void main() {
     }
   });
 
+  test('passes over fixed-size fields, and refuses unknown ones', () {
+    final fixed = Uint8List.fromList([
+      ...[0x09, 1, 2, 3, 4, 5, 6, 7, 8],
+      ...[0x0d, 1, 2, 3, 4],
+      ...trace,
+    ]);
+
+    expect(PerfettoSamples.decode(fixed).samples, hasLength(3));
+    // Wire type 3, the start of a group.
+    expect(
+      () => PerfettoSamples.decode(Uint8List.fromList([0x0b])),
+      throwsFormatException,
+    );
+  });
+
   test('refuses a sample whose stack it does not have', () {
     // One packet, with one sample, of stack 9.
     final bytes = Uint8List.fromList([0x0a, 5, 0x92, 0x04, 2, 0x20, 9]);

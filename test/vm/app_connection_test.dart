@@ -472,6 +472,7 @@ void main() {
         expect(profile.samplePeriodUs, 1000);
         expect(profile.samples.single.timestampUs, 10);
         expect(profile.untimedStackless, 0);
+        expect(profile.locationsIncomplete, isFalse);
         expect(vm.asked, isNot(contains('getCpuSamples')));
         // Three libraries, two classes and the script of the part.
         expect(vm.asked.where((method) => method == 'getObject'), hasLength(6));
@@ -500,6 +501,7 @@ void main() {
 
       expect(profile.functions[1].name, 'Tile.build.<anonymous closure>');
       expect(profile.functions[1].kind, 'Dart');
+      expect(profile.locationsIncomplete, isTrue);
       // Not the path on the machine that built the app.
       expect(profile.functions.map((f) => f.uri), everyElement(isNull));
       await app.close();
@@ -519,6 +521,7 @@ void main() {
       expect([
         for (final f in profile.functions) (f.name, f.line),
       ], containsAll([('Tile.build', null), ('Ticker.tick', 21)]));
+      expect(profile.locationsIncomplete, isTrue);
       await app.close();
     });
 

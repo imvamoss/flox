@@ -38,6 +38,14 @@ String appLeftScreen([String? runs]) =>
     'reloads or locks itself when it comes back does not show the screen it '
     'left, so check what it shows.';
 
+/// What to say of a [recording] whose CPU samples the app did not hand over,
+/// and [why].
+String missingCpuSamples(String why, {String recording = 'This recording'}) =>
+    '$recording has no CPU samples. Its frames and its timeline had been read '
+    'before them and are kept. When the samples were read: $why A device '
+    'short of memory can stop a large app while it gathers its samples; '
+    '`record --no-cpu-samples` leaves them out.';
+
 /// Summarizes [frames] against the frame budget of the display.
 ///
 /// Metrics cover every frame. Rows are the janky frames, worst first, capped
@@ -261,11 +269,7 @@ Evidence frameReport({
             'recording and off again after it.',
       if (slowCpuSamplesRead(cpuSamplesReadUs) case final note?) note,
       if (cpuSamplesUnavailable != null)
-        'This recording has no CPU samples. When they were read: '
-            '$cpuSamplesUnavailable The frames and the timeline had been '
-            'read by then. A device short of memory can stop a large app '
-            'while it gathers its samples; `record --no-cpu-samples` leaves '
-            'them out.',
+        missingCpuSamples(cpuSamplesUnavailable),
       if (scenarioCutShort)
         'The --run command was still running when the recording reached '
             '--duration, and was stopped there.',

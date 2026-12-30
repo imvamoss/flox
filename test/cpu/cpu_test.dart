@@ -515,6 +515,40 @@ void main() {
     });
   });
 
+  test('every view says when the app did not locate its functions', () {
+    final profile = CpuProfile.fromJson(
+      CpuProfile(
+        samplePeriodUs: _profile.samplePeriodUs,
+        functions: _profile.functions,
+        samples: _profile.samples,
+        locationsIncomplete: true,
+      ).toJson(),
+    );
+
+    for (final (evidence, complete) in [
+      (cpuTopReport(profile: _profile, clockStartUs: 1000, top: 1), true),
+      (cpuTopReport(profile: profile, clockStartUs: 1000, top: 1), false),
+      (cpuPackagesReport(profile: profile, clockStartUs: 1000, top: 1), false),
+      (
+        cpuCallersReport(
+          profile: profile,
+          clockStartUs: 1000,
+          function: 'hot',
+          top: 1,
+        ),
+        false,
+      ),
+    ]) {
+      expect(evidence.complete, complete);
+      expect(
+        evidence.limitations.any(
+          (text) => text.contains('did not say where all of its functions'),
+        ),
+        !complete,
+      );
+    }
+  });
+
   group('cpuCallersReport', () {
     Evidence callers(String function, {Window? window}) => cpuCallersReport(
       profile: _profile,
@@ -558,6 +592,34 @@ void main() {
       ]);
       expect(evidence.metrics['inclusive_samples'], 4);
       expect(evidence.limitations, contains(contains('2 functions match')));
+    });
+
+    test('finds a constructor with or without its new', () {
+      const profile = CpuProfile(
+        samplePeriodUs: 1000,
+        functions: [
+          CpuFunction(name: 'new TextStyle', kind: 'Dart'),
+          CpuFunction(name: 'new List.generate', kind: 'Dart'),
+          CpuFunction(name: 'renew', kind: 'Dart'),
+        ],
+        samples: [
+          CpuSample(1000, [0, 1, 2]),
+        ],
+      );
+      Object? matched(String function) =>
+          cpuCallersReport(
+            profile: profile,
+            clockStartUs: 1000,
+            function: function,
+            top: 10,
+          ).metrics['matched_functions'];
+
+      expect(matched('TextStyle'), ['new TextStyle']);
+      expect(matched('new TextStyle'), ['new TextStyle']);
+      expect(matched('List.generate'), ['new List.generate']);
+      expect(matched('new List.generate'), ['new List.generate']);
+      expect(matched('generate'), ['new List.generate']);
+      expect(() => matched('Style'), throwsA(isA<Failure>()));
     });
 
     test('a function at the bottom of the stack is called from the root', () {

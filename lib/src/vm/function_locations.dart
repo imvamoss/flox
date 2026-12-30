@@ -21,6 +21,11 @@ final class FunctionLocations {
   final String _isolateId;
   final Ask _ask;
 
+  /// Whether a request of [locate] failed, so that some functions lack a file
+  /// or a line that the app could have told.
+  bool get incomplete => _incomplete;
+  bool _incomplete = false;
+
   /// [functions] in the same order. What the VM does not tell about one
   /// stays null: a function without its line is still worth naming.
   Future<List<CpuFunction>> locate(List<PerfettoFunction> functions) async {
@@ -199,6 +204,7 @@ final class FunctionLocations {
     try {
       return await _ask(method, send);
     } on Object {
+      _incomplete = true;
       return null;
     }
   }

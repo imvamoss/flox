@@ -653,9 +653,11 @@ final class VmServiceAppConnection implements AppConnection {
         _isolateId,
         <T>(method, send) => _ask(method, send, long: true, byApp: true),
       );
+      final functions = await locations.locate(perfetto.functions);
       return CpuProfile(
         samplePeriodUs: samplePeriodUs,
-        functions: await locations.locate(perfetto.functions),
+        functions: functions,
+        locationsIncomplete: locations.incomplete,
         samples: perfetto.samples,
         untimedStackless: max(0, sampleCount - perfetto.samples.length),
       );

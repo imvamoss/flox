@@ -51,6 +51,9 @@ final class FakeApp implements AppConnection {
 
   /// What [cpuProfile] throws, for an app lost over its CPU samples.
   Failure? cpuFailure;
+
+  /// The first reading of the CPU samples that [cpuFailure] meets.
+  int cpuFailsFrom = 1;
   final List<Map<String, Object?>>? timeline;
   bool closed = false;
 
@@ -100,7 +103,10 @@ final class FakeApp implements AppConnection {
     required int endUs,
   }) async {
     calls.add('cpuProfile');
-    if (cpuFailure case final failure?) throw failure;
+    final reads = calls.where((call) => call == 'cpuProfile').length;
+    if (cpuFailure case final failure? when reads >= cpuFailsFrom) {
+      throw failure;
+    }
     return cpu;
   }
 
